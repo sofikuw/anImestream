@@ -7,6 +7,38 @@ the release workflow creates.
 This file was created empty upstream, so the history below starts here rather
 than pretending to cover the fork's earlier life. That history is in the git log.
 
+## [1.2.9] - 2026-12-02
+
+### Added
+- **New launcher icon and an in-app picker.** Divergent ships the mint icon by
+  default, with a white "Light" variant. **Settings → App Icon** switches
+  between them: Android toggles the two launcher aliases, iOS swaps the
+  alternate icon set.
+- **Download the latest IPA from the app (iOS).** **Settings → About** fetches
+  the newest unsigned build into the app's Documents folder, where the Files
+  app can reach it.
+- **Popular anime rail on Discover.** The most popular anime now sit directly
+  under trending.
+
+### Changed
+- **Discover order.** Recommendations follow the anime rails, then manga
+  trending and popular, and the release rails (recently updated, this season)
+  moved to the bottom.
+- **Manga batch downloads run concurrently.** Chapters download through the
+  same two-worker pool as anime episodes instead of one at a time.
+- **One release per version and channel.** Build tags roll
+  (`divergent-android-v1.2.9-beta`), so a rebuild replaces that release and its
+  assets instead of creating another near-identical one. The title keeps a
+  three-digit build serial.
+
+### Fixed
+- **iOS mini player opens the full player again.** The video is a platform
+  view that swallowed taps before they reached Flutter; an opaque tap layer now
+  sits above it.
+- **PiP return is handled after restoring from the mini player.** The PiP-stop
+  listener is re-armed when the watch page is rebuilt around the live
+  controller, so controls and orientation come back.
+
 ## [Unreleased]
 
 ### Added
