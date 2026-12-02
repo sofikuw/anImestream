@@ -3,10 +3,9 @@ name: Build and Release iOS
 # Two ways in:
 #
 #   * Run workflow -- pick a branch and a release channel. The branch is the ref
-#     that gets checked out and built; a random tag is generated, the IPA is
-#     built, the tag is pushed and a GitHub Release is created against it. The
-#     random suffix is the point: every run is its own release, so the workflow
-#     can be re-run without touching pubspec.yaml.
+#     that gets checked out and built; the IPA is built, the version-and-channel
+#     tag is force-moved onto the built commit and a GitHub Release is created or
+#     updated against it, so a rebuild replaces the previous release.
 #   * Push a tag -- the pushed tag is the release tag, and the channel is
 #     inferred from the version (1.2.3-beta.1 publishes as a prerelease).
 #
@@ -212,23 +211,17 @@ jobs:
             # Re-releasing a tag that already exists.
             TAG="$INPUT_TAG_NAME"
           else
-            # Serial per version and channel, like the Android workflow: #001,
-            # #002, ... No random suffix, so the title says which build is newest.
-            BASE="${TAG_PREFIX}v${VERSION}-${CHANNEL}"
-            LAST=$(git tag -l "${BASE}.*" | sed -n 's/.*\.\([0-9][0-9]*\)$/\1/p' | sort -n | tail -1)
-            BUILD=$(printf '%03d' $((10#${LAST:-0} + 1)))
-            TAG="${BASE}.${BUILD}"
+            # One rolling tag per version and channel, like the Android
+            # workflow: a rebuild replaces the previous release. The run number
+            # is the title's serial.
+            TAG="${TAG_PREFIX}v${VERSION}-${CHANNEL}"
           fi
 
           # A pushed or explicitly selected tag may be old; read its serial
           # back so the release title still has the #build form.
           BUILD="${BUILD:-$(printf '%s' "$TAG" | sed -n 's/.*\.\([0-9][0-9]*\)$/\1/p')}"
-          BUILD="${BUILD:-0}"
-          if [ "$BUILD" = "0" ]; then
-            RELEASE_TITLE="${DISPLAY_NAME} ${VERSION} · ${CHANNEL} (iOS)"
-          else
-            RELEASE_TITLE="${DISPLAY_NAME} ${VERSION} · ${CHANNEL} #${BUILD} (iOS)"
-          fi
+          BUILD="${BUILD:-$(printf '%03d' "${GITHUB_RUN_NUMBER:-0}")}"
+          RELEASE_TITLE="${DISPLAY_NAME} ${VERSION} · ${CHANNEL} #${BUILD} (iOS)"
 
           # Pushed tags take their prerelease-ness from the version the pusher
           # wrote. Manual runs take it from the channel that was picked.
@@ -327,18 +320,16 @@ jobs:
 
       # The tag is created here rather than left to the release action: a
       # release created against a tag that does not exist yet is pointed at the
-      # repository's default branch, which would tag the wrong commit.
+      # repository's default branch, which would tag the wrong commit. The tag
+      # rolls: a rebuild of the same version and channel force-moves it onto the
+      # commit that was just built.
       - name: Push the tag
         env:
           TAG: ${{ needs.build-ios.outputs.tag }}
         run: |
           git check-ref-format "refs/tags/$TAG"
-          if git rev-parse --verify --quiet "refs/tags/$TAG"; then
-            echo "Tag $TAG already exists; releasing against it."
-            exit 0
-          fi
-          git tag "$TAG"
-          git push origin "$TAG"
+          git tag -f "$TAG"
+          git push --force origin "refs/tags/$TAG"
 
       - name: Generate release notes
         shell: bash
@@ -349,7 +340,7 @@ jobs:
           BUILD: ${{ needs.build-ios.outputs.build }}
           DISPLAY_NAME: ${{ needs.build-ios.outputs.display_name }}
         run: |
-          PREV=$(git tag -l 'divergent-ios-v*' --sort=-version:refname | grep -v "^$TAG$" | head -n1 || true)
+          PREV=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)
           if [ -n "$PREV" ]; then
             RANGE="${PREV}..${TAG}"
           else
@@ -402,6 +393,9 @@ jobs:
           draft: false
           prerelease: ${{ needs.build-ios.outputs.prerelease }}
           files: release-files/${{ needs.build-ios.outputs.ipa_name }}
+          # The rolling tag keeps one release per version and channel: replace
+          # its asset instead of failing on the name that is already there.
+          overwrite_files: true
           # Fail loudly instead of publishing an empty release if the asset is missing.
           fail_on_unmatched_files: true
         env:

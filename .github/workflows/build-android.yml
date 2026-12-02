@@ -1,8 +1,9 @@
 name: Build and Release Android
 
 # The Android half of the scheme build-ios.yml implements: pick a branch and a
-# release channel, get signed APKs and a GitHub Release tagged with a random
-# suffix, so the workflow can be re-run without touching pubspec.yaml.
+# release channel, get signed APKs and a GitHub Release. Each version and
+# channel owns one rolling tag, so re-running replaces that release instead of
+# piling up a new one per build.
 #
 # WHY THIS IS A SEPARATE WORKFLOW
 #
@@ -263,21 +264,18 @@ jobs:
           elif [ -n "$INPUT_TAG_NAME" ]; then
             TAG="$INPUT_TAG_NAME"
           else
-            # A serial build number per version and channel: #001, #002, ...
-            # No random suffix, so the title says which build is newest and the
-            # workflow can still be dispatched again at the same version.
-            BASE="${TAG_PREFIX}v${VERSION}-${CHANNEL}"
-            # sed -n exits 0 on an empty match list; grep exits 1, which kills
-            # the step under `set -e -o pipefail` when a version has no tags yet.
-            LAST=$(git tag -l "${BASE}.*" | sed -n 's/.*\.\([0-9][0-9]*\)$/\1/p' | sort -n | tail -1)
-            BUILD=$(printf '%03d' $((10#${LAST:-0} + 1)))
-            TAG="${BASE}.${BUILD}"
+            # One rolling tag per version and channel: a rebuild replaces the
+            # previous release rather than leaving a trail of near-identical
+            # ones. The run number still gives the title a serial, so the newest
+            # build stays obvious without a tag per build.
+            TAG="${TAG_PREFIX}v${VERSION}-${CHANNEL}"
           fi
 
-          # A pushed or explicitly selected tag may be an older hex tag, so read
-          # the serial back from it when it has one.
+          # A pushed or explicitly selected tag may be an older serial tag, so
+          # read the serial back from it when it has one; otherwise the run
+          # number is the serial.
           BUILD="${BUILD:-$(printf '%s' "$TAG" | sed -n 's/.*\.\([0-9][0-9]*\)$/\1/p')}"
-          BUILD="${BUILD:-0}"
+          BUILD="${BUILD:-$(printf '%03d' "${GITHUB_RUN_NUMBER:-0}")}"
 
           if [ "$GITHUB_EVENT_NAME" = "push" ] && [ -z "$INPUT_CHANNEL" ]; then
             case "$VERSION" in
@@ -306,13 +304,7 @@ jobs:
 
           SLUG=""
           [ "$CHANNEL" = "stable" ] || SLUG="-${CHANNEL}"
-          if [ "$BUILD" = "0" ]; then
-            RELEASE_TITLE="${DISPLAY_NAME} ${VERSION} · ${CHANNEL}"
-            BUILD_SLUG=""
-          else
-            RELEASE_TITLE="${DISPLAY_NAME} ${VERSION} · ${CHANNEL} #${BUILD}"
-            BUILD_SLUG="-${BUILD}"
-          fi
+          RELEASE_TITLE="${DISPLAY_NAME} ${VERSION} · ${CHANNEL} #${BUILD}"
 
           {
             echo "version=$VERSION"
@@ -322,7 +314,7 @@ jobs:
             echo "prerelease=$PRERELEASE"
             echo "channel=$BUILD_CHANNEL"
             echo "release_title=$RELEASE_TITLE"
-            echo "apk_stem=${APK_BASENAME}-${VERSION}${SLUG}${BUILD_SLUG}-android"
+            echo "apk_stem=${APK_BASENAME}-${VERSION}${SLUG}-android"
           } >> "$GITHUB_OUTPUT"
 
           echo "tag:        $TAG"
@@ -450,18 +442,16 @@ jobs:
 
       # The tag is created here rather than left to the release action: a release
       # created against a tag that does not exist yet is pointed at the
-      # repository's default branch, which would tag the wrong commit.
+      # repository's default branch, which would tag the wrong commit. The tag
+      # rolls: a rebuild of the same version and channel force-moves it onto the
+      # commit that was just built.
       - name: Push the tag
         env:
           TAG: ${{ needs.build-android.outputs.tag }}
         run: |
           git check-ref-format "refs/tags/$TAG"
-          if git rev-parse --verify --quiet "refs/tags/$TAG"; then
-            echo "Tag $TAG already exists; releasing against it."
-            exit 0
-          fi
-          git tag "$TAG"
-          git push origin "$TAG"
+          git tag -f "$TAG"
+          git push --force origin "refs/tags/$TAG"
 
       - name: Generate release notes
         shell: bash
@@ -576,10 +566,12 @@ jobs:
           tag_name: ${{ needs.build-android.outputs.tag }}
           name: ${{ needs.build-android.outputs.release_title }}
           body_path: release-notes.md
-          generate_release_notes: true
           draft: false
           prerelease: ${{ needs.build-android.outputs.prerelease }}
           files: release-files/*.apk
+          # The rolling tag keeps one release per version and channel: replace
+          # its assets instead of failing on the names that are already there.
+          overwrite_files: true
           # Fail loudly instead of publishing an empty release if the assets are missing.
           fail_on_unmatched_files: true
         env:
