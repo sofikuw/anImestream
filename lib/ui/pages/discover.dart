@@ -47,6 +47,7 @@ class _DiscoverState extends State<Discover> {
 
   final recentlyUpdatedScrollController = ScrollController(),
       thisSeasonScrollController = ScrollController(),
+      popularScrollController = ScrollController(),
       recommendedScrollController = ScrollController(),
       mangaTrendingScrollController = ScrollController(),
       mangaPopularScrollController = ScrollController();
@@ -204,10 +205,9 @@ class _DiscoverState extends State<Discover> {
                   ),
                 ],
               ),
-              _itemTitle("Recently updated", recentlyUpdatedScrollController),
-              _scrollList(widget.mainNavProvider.recentlyUpdatedList, recentlyUpdatedScrollController),
-              _itemTitle("This season", thisSeasonScrollController),
-              _scrollList(widget.mainNavProvider.thisSeason, thisSeasonScrollController),
+              // Anime first: trending is the hero above, then the popular rail.
+              _itemTitle("Popular", popularScrollController),
+              _scrollList(widget.mainNavProvider.popularList, popularScrollController),
               _itemTitle("Recommended", recommendedScrollController),
               _scrollList(widget.mainNavProvider.recommendedList, recommendedScrollController),
               // Manga rails. Same _itemTitle/_scrollList pair as the anime
@@ -217,6 +217,11 @@ class _DiscoverState extends State<Discover> {
               _scrollList(widget.mainNavProvider.mangaTrendingList, mangaTrendingScrollController),
               _itemTitle("Manga popular", mangaPopularScrollController),
               _scrollList(widget.mainNavProvider.mangaPopularList, mangaPopularScrollController),
+              // Release schedule last: what changed recently, then the season.
+              _itemTitle("Recently updated", recentlyUpdatedScrollController),
+              _scrollList(widget.mainNavProvider.recentlyUpdatedList, recentlyUpdatedScrollController),
+              _itemTitle("This season", thisSeasonScrollController),
+              _scrollList(widget.mainNavProvider.thisSeason, thisSeasonScrollController),
               footSpace(),
             ],
           ),

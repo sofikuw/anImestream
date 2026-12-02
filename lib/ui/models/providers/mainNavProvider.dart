@@ -66,6 +66,7 @@ class MainNavProvider extends ChangeNotifier {
 
   // lists
   List<TrendingResult> _trendingList = [];
+  List<AnimeCard> _popularList = [];
   List<AnimeCard> _recommendedList = [];
   List<AnimeCard> _recentlyUpdatedList = [];
   List<AnimeCard> _thisSeason = [];
@@ -136,6 +137,12 @@ class MainNavProvider extends ChangeNotifier {
   // Discover items
 
   List<TrendingResult> get trendingList => _trendingList;
+
+  List<AnimeCard> get popularList => _popularList;
+  set popularList(List<AnimeCard> value) {
+    _popularList = value;
+    notifyListeners();
+  }
 
   List<AnimeCard> get recommendedList => _recommendedList;
   set recommendedList(List<AnimeCard> value) {
@@ -242,6 +249,26 @@ class MainNavProvider extends ChangeNotifier {
     // take() rather than sublist(0, 20): a fallback provider may return fewer
     // than 20 entries, and sublist would throw instead of showing what it has.
     _trendingList = list.take(20).toList(growable: false);
+  }
+
+  /// Fetch the most popular anime from AniList.
+  Future<void> getPopular() async {
+    final list = await AnilistQueries().advancedSearch(sort: AnilistSortType.popularityDesc);
+    _popularList.clear();
+    for (final item in list) {
+      final title = item.title['english'] ?? item.title['romaji'] ?? '';
+      _popularList.add(
+        Cards.animeCard(
+          item.id,
+          (currentUserSettings?.nativeTitle ?? false) ? item.title['native'] ?? title : title,
+          item.cover,
+          rating: item.rating,
+          ongoing: item.status == 'RELEASING',
+          isMobile: !tv && isAndroid,
+        ),
+      );
+    }
+    notifyListeners();
   }
 
   /// Fetch the recommended list from Anilist API
@@ -516,6 +543,7 @@ class MainNavProvider extends ChangeNotifier {
 
     final loaded = await Future.wait<bool>([
       _runDiscoverPart('trending', getTrendingList),
+      _runDiscoverPart('popular', getPopular),
       _runDiscoverPart('recently updated', getRecentlyUpdated),
       _runDiscoverPart('recommended', getRecommended),
       getMangaDiscoverItems(),
