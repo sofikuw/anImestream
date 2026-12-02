@@ -270,6 +270,29 @@ class MethodChannelVideoPlayer extends VideoPlayerPlatform {
   }
 
   @override
+  Future<void> setSubtitleTrack(int? textureId, String? name, int? index) {
+    return _channel.invokeMethod<void>(
+      'setSubtitleTrack',
+      <String, dynamic>{
+        'textureId': textureId,
+        'name': name,
+        'index': index,
+      },
+    );
+  }
+
+  @override
+  Future<void> setExternalSubtitle(int? textureId, String path) {
+    return _channel.invokeMethod<void>(
+      'setExternalSubtitle',
+      <String, dynamic>{
+        'textureId': textureId,
+        'path': path,
+      },
+    );
+  }
+
+  @override
   Future<void> setMixWithOthers(int? textureId, bool mixWithOthers) {
     return _channel.invokeMethod<void>(
       'setMixWithOthers',

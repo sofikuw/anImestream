@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
+
 import 'package:animestream/core/app/logging.dart';
 import 'package:animestream/core/app/runtimeDatas.dart';
 import 'package:animestream/core/commons/extractQuality.dart';
@@ -215,6 +218,10 @@ class _WatchState extends State<Watch> with WidgetsBindingObserver, RouteAware {
     try {
       if (_pipEventListener != null) wrapper.controller.removeEventsListener(_pipEventListener!);
       _pipEventListener = (ev) {
+        if (ev.betterPlayerEventType == BetterPlayerEventType.pipStart) {
+          _syncPipSubtitle();
+          return;
+        }
         if (ev.betterPlayerEventType != BetterPlayerEventType.pipStop) return;
         Future.delayed(const Duration(milliseconds: 250), () {
           if (!mounted) return;
@@ -228,6 +235,76 @@ class _WatchState extends State<Watch> with WidgetsBindingObserver, RouteAware {
     } catch (e) {
       Logs.player.log("PiP listener couldnt be added: ${e.toString()}");
     }
+  }
+
+  Future<void> _syncPipSubtitle() async {
+    if (!Platform.isIOS || !mounted) return;
+    final playerProvider = context.read<PlayerProvider>();
+    final dataProvider = context.read<PlayerDataProvider>();
+    final stream = dataProvider.state.currentStream;
+    if (!playerProvider.state.showSubs || stream.subtitle == null) return;
+    try {
+      String content = stream.subtitle!;
+      if (content.startsWith('http://') || content.startsWith('https://')) {
+        final res = await http.get(Uri.parse(content), headers: stream.customHeaders);
+        if (res.statusCode != 200) return;
+        content = res.body;
+      }
+      final vtt = _toVtt(content, stream.subtitleFormat ?? 'ASS');
+      final dir = await getTemporaryDirectory();
+      final file = File('${dir.path}/pip_subs.vtt');
+      await file.writeAsString(vtt);
+      if (controller is BetterPlayerWrapper) {
+        (controller as BetterPlayerWrapper)
+            .controller
+            .videoPlayerController
+            ?.setExternalSubtitle(file.path);
+      }
+    } catch (e) {
+      Logs.player.log('[PiP] subtitle sync failed: $e');
+    }
+  }
+
+  String _toVtt(String content, String format) {
+    final fmt = format.toUpperCase();
+    if (fmt == 'VTT' || content.trimLeft().startsWith('WEBVTT')) return content;
+    final cues = <String>[];
+    if (fmt == 'SRT') {
+      final blocks = content.replaceAll('\r\n', '\n').split(RegExp(r'\n\n+'));
+      for (final block in blocks) {
+        final lines = block.trim().split('\n');
+        if (lines.length < 2) continue;
+        var i = 0;
+        if (RegExp(r'^\d+$').hasMatch(lines[0].trim())) i = 1;
+        if (i >= lines.length) continue;
+        final time = lines[i].replaceAll(',', '.');
+        if (!time.contains('-->')) continue;
+        final text = lines.skip(i + 1).join('\n').trim();
+        if (text.isEmpty) continue;
+        cues.add('$time\n$text');
+      }
+    } else {
+      // ASS/SSA: extract Dialogue lines, strip override tags.
+      for (final raw in content.replaceAll('\r\n', '\n').split('\n')) {
+        if (!raw.startsWith('Dialogue:')) continue;
+        final parts = raw.split(',');
+        if (parts.length < 10) continue;
+        final start = _assTime(parts[1].trim());
+        final end = _assTime(parts[2].trim());
+        final text = parts.sublist(9).join(',').replaceAll(RegExp(r'\{[^}]*\}'), '').replaceAll('\\N', '\n').replaceAll('\\n', '\n').trim();
+        if (text.isEmpty) continue;
+        cues.add('$start --> $end\n$text');
+      }
+    }
+    return 'WEBVTT\n\n${cues.join('\n\n')}\n';
+  }
+
+  String _assTime(String t) {
+    // H:MM:SS.cc -> HH:MM:SS.mmm
+    final m = RegExp(r'(\d+):(\d\d):(\d\d)\.(\d\d)').firstMatch(t);
+    if (m == null) return '00:00:00.000';
+    final h = m.group(1)!.padLeft(2, '0');
+    return '$h:${m.group(2)}:${m.group(3)}.${m.group(4)}0';
   }
 
   void _markPlayerReady() {

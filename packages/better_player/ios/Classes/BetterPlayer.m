@@ -692,6 +692,62 @@ static inline CGFloat radiansToDegrees(CGFloat radians) {
 
 }
 
+- (void) setSubtitleTrack:(NSString*) name index:(int) index{
+    AVAsset *asset = [[_player currentItem] asset];
+    AVMediaSelectionGroup *group = [asset mediaSelectionGroupForMediaCharacteristic: AVMediaCharacteristicLegible];
+    if (!group) return;
+    NSArray* options = group.options;
+    if (index < 0 || index >= (int)[options count]) {
+        [[_player currentItem] selectMediaOption:nil inMediaSelectionGroup:group];
+        return;
+    }
+    for (int i = 0; i < (int)[options count]; i++) {
+        AVMediaSelectionOption* option = [options objectAtIndex:i];
+        NSString *title = option.displayName ?: @"";
+        if (([name length] > 0 && [name compare:title] == NSOrderedSame) || i == index) {
+            [[_player currentItem] selectMediaOption:option inMediaSelectionGroup:group];
+            return;
+        }
+    }
+}
+
+- (void) setExternalSubtitle:(NSString*) path{
+    if (!path || [path length] == 0) return;
+    NSURL *subUrl = [NSURL fileURLWithPath:path];
+    AVAsset *subAsset = [AVURLAsset URLAssetWithURL:subUrl options:nil];
+    AVPlayerItem *currentItem = [_player currentItem];
+    if (!currentItem) return;
+    AVAsset *videoAsset = [currentItem asset];
+    if (CMTIME_IS_INDEFINITE(videoAsset.duration) || CMTIME_IS_INVALID(videoAsset.duration)) return;
+    AVMutableComposition *composition = [AVMutableComposition composition];
+    NSError *error = nil;
+    CMTimeRange range = CMTimeRangeMake(kCMTimeZero, videoAsset.duration);
+    for (AVAssetTrack *track in [videoAsset tracksWithMediaType:AVMediaTypeVideo]) {
+        AVMutableCompositionTrack *out = [composition addMutableTrackWithMediaType:AVMediaTypeVideo preferredTrackID:kCMPersistentTrackID_Invalid];
+        [out insertTimeRange:range ofTrack:track atTime:kCMTimeZero error:&error];
+        out.preferredTransform = track.preferredTransform;
+    }
+    for (AVAssetTrack *track in [videoAsset tracksWithMediaType:AVMediaTypeAudio]) {
+        AVMutableCompositionTrack *out = [composition addMutableTrackWithMediaType:AVMediaTypeAudio preferredTrackID:kCMPersistentTrackID_Invalid];
+        [out insertTimeRange:range ofTrack:track atTime:kCMTimeZero error:&error];
+    }
+    for (AVAssetTrack *track in [subAsset tracksWithMediaType:AVMediaTypeText]) {
+        AVMutableCompositionTrack *out = [composition addMutableTrackWithMediaType:AVMediaTypeText preferredTrackID:kCMPersistentTrackID_Invalid];
+        CMTime subDur = CMTIME_IS_INVALID(subAsset.duration) ? videoAsset.duration : subAsset.duration;
+        [out insertTimeRange:CMTimeRangeMake(kCMTimeZero, subDur) ofTrack:track atTime:kCMTimeZero error:&error];
+    }
+    if (error) return;
+    CMTime position = currentItem.currentTime;
+    float rate = _player.rate;
+    AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:composition];
+    [self setDataSourcePlayerItem:item withKey:_key];
+    [item seekToTime:position toleranceBefore:kCMTimeZero toleranceAfter:kCMTimeZero completionHandler:^(BOOL finished) {
+        if (rate > 0) {
+            self->_player.rate = rate;
+        }
+    }];
+}
+
 - (void)setMixWithOthers:(bool)mixWithOthers {
   if (mixWithOthers) {
     [[AVAudioSession sharedInstance] setCategory:AVAudioSessionCategoryPlayback

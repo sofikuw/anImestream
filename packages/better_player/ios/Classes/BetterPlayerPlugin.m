@@ -422,6 +422,13 @@ bool _remoteCommandsInitialized = false;
             NSString* name = argsMap[@"name"];
             int index = [argsMap[@"index"] intValue];
             [player setAudioTrack:name index: index];
+        } else if ([@"setSubtitleTrack" isEqualToString:call.method]){
+            NSString* name = argsMap[@"name"] ?: @"";
+            int index = [argsMap[@"index"] intValue];
+            [player setSubtitleTrack:name index: index];
+        } else if ([@"setExternalSubtitle" isEqualToString:call.method]){
+            NSString* path = argsMap[@"path"] ?: @"";
+            [player setExternalSubtitle:path];
         } else if ([@"setMixWithOthers" isEqualToString:call.method]){
             [player setMixWithOthers:[argsMap[@"mixWithOthers"] boolValue]];
         } else if ([@"preCache" isEqualToString:call.method]){
