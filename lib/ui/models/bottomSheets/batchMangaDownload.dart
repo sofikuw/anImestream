@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:animestream/core/anime/downloader/downloader.dart';
 import 'package:animestream/core/app/runtimeDatas.dart';
 import 'package:animestream/core/manga/mangaDownloader.dart';
 import 'package:animestream/core/manga/mangaProvider.dart';
@@ -68,19 +69,30 @@ class _BatchMangaDownloadSheetState extends State<BatchMangaDownloadSheet> {
 
     var ok = 0;
     var failed = 0;
-    for (final index in indices) {
-      final chapter = widget.chapters[index];
-      if (await MangaDownloader.download(
-        mangaId: widget.mangaId,
-        mangaTitle: widget.mangaTitle,
-        chapter: chapter,
-        provider: widget.provider,
-      )) {
-        ok++;
-      } else {
-        failed++;
+    // Same width as anime downloads. A worker pulls the next chapter only
+    // after its current one finishes, so the pool never exceeds the limit
+    // while still overlapping pages from different chapters.
+    final queue = indices.iterator;
+    Future<void> worker() async {
+      while (queue.moveNext()) {
+        final chapter = widget.chapters[queue.current];
+        final done = await MangaDownloader.download(
+          mangaId: widget.mangaId,
+          mangaTitle: widget.mangaTitle,
+          chapter: chapter,
+          provider: widget.provider,
+        );
+        if (done) {
+          ok++;
+        } else {
+          failed++;
+        }
       }
     }
+
+    await Future.wait([
+      for (var i = 0; i < Downloader.MAX_DOWNLOADS_COUNT; i++) worker(),
+    ]);
     await widget.onFinished();
     floatingSnackBar('Downloaded $ok chapters${failed == 0 ? '' : ', $failed failed'}');
   }
