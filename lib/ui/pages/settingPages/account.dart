@@ -190,7 +190,7 @@ class _AccountSettingState extends State<AccountSetting> {
           logged = await MALLogin().initiateLogin();
           break;
         case Databases.kitsu:
-          logged = await KitsuLogin().initiateLogin();
+          logged = await _promptKitsuLogin(context);
           break;
       }
 
@@ -477,3 +477,55 @@ class _AccountSettingState extends State<AccountSetting> {
     return accepted ?? false;
   }
 }
+
+  Future<bool> _promptKitsuLogin(BuildContext context) async {
+    final usernameController = TextEditingController();
+    final passwordController = TextEditingController();
+    if (!mounted) return false;
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: appTheme.backgroundColor,
+        title: const Text("Login with Kitsu"),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: usernameController,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: const InputDecoration(hintText: "Kitsu username", border: OutlineInputBorder()),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: passwordController,
+              obscureText: true,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: const InputDecoration(hintText: "Kitsu password", border: OutlineInputBorder()),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text("Cancel")),
+          TextButton(
+            onPressed: () async {
+              final username = usernameController.text.trim();
+              final password = passwordController.text;
+              if (username.isEmpty || password.isEmpty) {
+                Navigator.of(context).pop(false);
+                return;
+              }
+              await KitsuLogin().saveCredentials(username, password);
+              final ok = await KitsuLogin().initiateLogin();
+              if (context.mounted) Navigator.of(context).pop(ok);
+            },
+            child: const Text("Login"),
+          ),
+        ],
+      ),
+    );
+    usernameController.dispose();
+    passwordController.dispose();
+    return result ?? false;
+  }
