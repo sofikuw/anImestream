@@ -251,7 +251,8 @@ class _WatchState extends State<Watch> with WidgetsBindingObserver, RouteAware {
         content = res.body;
       }
       final vtt = _toVtt(content, stream.subtitleFormat ?? 'ASS');
-      final dir = await getTemporaryDirectory();
+      // Use a stable path in the documents directory so the file persists during PiP.
+      final dir = await getApplicationDocumentsDirectory();
       final file = File('${dir.path}/pip_subs.vtt');
       await file.writeAsString(vtt);
       if (controller is BetterPlayerWrapper) {

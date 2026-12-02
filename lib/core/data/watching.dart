@@ -128,7 +128,20 @@ Future<List<UserAnimeListItem>> getWatchedList({String? userName}) async {
 /// Returns the watch progress. -1 is returned if entry doesnt exist
 Future<int> getAnimeWatchProgress(int id, MediaStatus? status) async {
   if (await AniListLogin().isAnilistLoggedIn() && status != null) {
-    if (storedUserData == null) throw Exception("ERR_NO_USERDATA");
+    // If storedUserData isn't populated yet (e.g. fresh login), fall back to
+    // the local Hive cache so the user doesn't lose their progress.
+    if (storedUserData == null) {
+      final box = await Hive.openBox(_boxName);
+      final List<dynamic> watching = List.castFrom(box.get('watching') ?? []);
+      box.close();
+      final item = watching.where((item) => item['id'] == id).firstOrNull;
+      if (item != null) {
+        await box.close();
+        return item['watched'];
+      }
+      await box.close();
+      return -1;
+    }
     final list = await AnilistQueries().getUserAnimeList(storedUserData!.name, status: [status]);
     if (list.isEmpty) {
       throw Exception("ERR_${status.name.toUpperCase()}_LIST_IS_EMPTY");
