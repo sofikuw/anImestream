@@ -8,8 +8,8 @@ The branch is the unit of both *what is built* and *what identity it carries*.
 Selecting `divergent` in the workflow checks that ref out, then applies the
 identity from `branches/divergent/identity.env`. Tag and artifact names are
 derived from the branch name, so there is no second list to keep in step: a
-build of `divergent` tags `divergent-v1.0.6-4f2ab9` and uploads
-`anImestream-divergent-ios-unsigned`.
+build of `divergent` tags `divergent-v1.2.9-beta` and uploads
+`anImestream-divergent-1.2.9-beta-ios-unsigned.ipa`.
 
 ## Creating the branch
 
@@ -30,7 +30,7 @@ be no identity to apply.
 | | `divergent` | `master` |
 | --- | --- | --- |
 | File | `branches/divergent/identity.env` | `branches/master/identity.env` |
-| Display name | `anImestream-divergent` | `anImestream` |
+| Display name | `Divergent` | `anImestream` |
 | Bundle id | `divergent.sofikuw.anImestream` | unchanged |
 | Tag prefix | `divergent-` | *(none)* |
 | Artifact | `anImestream-divergent-ios-unsigned` | `anImestream-ios-unsigned` |

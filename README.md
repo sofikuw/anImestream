@@ -1,42 +1,53 @@
 <div align="center">
 
-<img src="lib/assets/icons/logo.png" alt="anImestream" width="128" />
+<img src="lib/assets/icons/app_icon_mint.png" alt="Divergent" width="128" />
 
-# anImestream
+# Divergent
 
 **Anime and manga, in one place.**
 
-A fast, native Android client for streaming anime and reading manga, built with Flutter.
+A fast, native client for streaming anime and reading manga, built with Flutter.
 
 [![Flutter](https://img.shields.io/badge/Flutter-3.47.1-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
 [![Android](https://img.shields.io/badge/Android-API%2024%2B-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
+[![iOS](https://img.shields.io/badge/iOS-15%2B%20beta-000000?logo=apple&logoColor=white)](#platform-support)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/sofikuw/anImestream?include_prereleases&label=release)](https://github.com/sofikuw/anImestream/releases)
 [![Divergence](https://img.shields.io/badge/divergence-1.046986%25-8E44AD)](scripts/divergence.sh)
 
-[Download](#installation) · [Features](#features) · [Extensions](#extensions) · [Build](#building)
+[Download](#installation) · [Features](#features) · [Platforms](#platform-support) · [Extensions](#extensions) · [Build](#building)
 
 </div>
 
 ---
 
-anImestream brings discovery, streaming, downloads, manga reading and list tracking into a single, focused app. It is built primarily for Android and ships as a standalone build with its own application ID, so it can be installed alongside other anImestream builds.
+Divergent is a standalone build of [anImestream](https://github.com/frostnova721/animestream).
+It tracks upstream's Dart source but ships under its own name, bundle ID and icon,
+so it installs alongside the upstream app and keeps its own settings and library.
 
-> iOS builds are beta-quality and unsigned. See [Platform support](#platform-support)
-> for what does not carry over from Android.
+Everything below describes this build. Android is the primary target; iOS is a
+beta that shares the same Flutter code, with the gaps listed in
+[Platform support](#platform-support).
 
 ## Features
 
 | | |
 | --- | --- |
-| **Discover** | Trending, airing, recent, seasonal and recommended anime, plus manga discovery and search. |
-| **Stream** | Built-in streaming sources and installable JavaScript extensions, with a modern player: subtitles, gestures, speed control, wakelock, and a floating mini player that keeps the episode playing while you browse. |
-| **Read** | Manga chapters from built-in sources or extensions, with progress tracking and per-chapter downloads. |
+| **Discover** | Trending and popular anime, recommendations, trending and popular manga, recently updated and this season — in that order, so what is worth watching comes first. |
+| **Stream** | Built-in sources and installable JavaScript extensions, with a modern player: subtitles, gestures, speed control, wakelock, picture-in-picture, and a floating mini player that keeps the episode playing while you browse. |
+| **Read** | Manga chapters from built-in sources or extensions, with progress tracking and per-chapter downloads. Batch downloads run in parallel, just like anime episodes. |
 | **Track** | AniList, MyAnimeList and Simkl, including progress updates and alternate-ID sync. |
 | **Offline** | Download anime episodes and manga chapters for offline use. |
 | **Resume** | Continue watching and reading from the home screen, with or without an account. |
-| **Personalise** | Light and dark themes, dynamic colour, and title preferences. |
+| **Personalise** | Light and dark themes, dynamic colour, title preferences, and a choice of two launcher icons from **Settings → App Icon**. |
 | **Connect** | Optional Discord Rich Presence, and App Links for one-tap extension installs. |
+
+### The mini player
+
+The mini player is a real floating window, not a banner: drag it around, pinch to
+resize, tap to return to the full player. A full-width window centres itself;
+smaller sizes snap to the nearest side. Swipe it more than halfway off the screen
+to hide it.
 
 ## Platform support
 
@@ -47,7 +58,8 @@ anImestream brings discovery, streaming, downloads, manga reading and list track
 | Search and discovery | ✅ | ✅ |
 | AniList / MAL / Simkl tracking | ✅ | ✅ |
 | Episode and chapter downloads | ✅ | ⚠️ |
-| In-app mini player | ✅ | ✅ |
+| Mini player and PiP | ✅ | ✅ |
+| Launcher icon picker | ✅ | ✅ |
 | Background downloads | ✅ | — |
 | Android TV | ✅ | — |
 | Desktop | — | — |
@@ -66,27 +78,39 @@ What does not work on iOS yet:
   opened from inside the app on iOS.
 - **Android TV and desktop window PiP** are not applicable.
 
-Everything else in this table is the same Flutter code on both platforms.
+Everything else in the table is the same Flutter code on both platforms.
 
 ## Installation
 
 Builds are published on the [GitHub Releases](https://github.com/sofikuw/anImestream/releases) page.
+
+### Android
 
 1. Open the latest release.
 2. Download the universal APK, or the per-ABI APK matching your device
    (`arm64-v8a` for most modern phones).
 3. Allow installation from your browser or file manager when prompted.
 
-The app is not distributed through Google Play. Release builds may be marked as
-prereleases while a channel is being tested.
+### iOS
+
+1. Download the unsigned `.ipa` from the latest release.
+2. Sideload it with AltStore, Sideloadly or a similar tool.
+
+On a device that already has Divergent, **Settings → About → Download latest
+IPA** fetches the newest build into the app's Documents folder, where the Files
+app can reach it.
+
+The app is not distributed through Google Play or the App Store. Release builds
+may be marked as prereleases while a channel is being tested.
 
 ## Requirements
 
 | Tool | Version |
 | --- | --- |
 | Flutter | `3.47.1` (pinned in `.fvmrc` and CI) |
-| Dart | `>=3.12.0` |
+| Dart | `>=3.13.0` |
 | Android | JDK 17, Android SDK with API 24+ |
+| iOS | Xcode 16+, CocoaPods |
 
 [FVM](https://fvm.app/) is optional. If it is installed, prefix Flutter commands
 with `fvm`; otherwise use a matching Flutter SDK directly.
@@ -124,10 +148,14 @@ flutter build apk --release --split-per-abi --dart-define-from-file=.env
 
 # Google Play bundle
 flutter build appbundle --release --dart-define-from-file=.env
+
+# Unsigned iOS IPA inputs
+flutter build ios --release --no-codesign
 ```
 
 Outputs land in `build/app/outputs/flutter-apk/` and
-`build/app/outputs/bundle/release/`.
+`build/app/outputs/bundle/release/`. CI packages the iOS `.app` into an unsigned
+`.ipa`.
 
 Release installs require a consistent signing key. Without the keystore secrets,
 CI generates a throwaway key, and the resulting APK cannot upgrade an existing
@@ -184,7 +212,7 @@ The repository keeps two installable identities on the same Dart source:
 | | `divergent` (default) | `master` |
 | --- | --- | --- |
 | Purpose | Standalone build | Upstream-tracking build |
-| Display name | `anImestream-divergent` | `anImestream` |
+| Display name | `Divergent` | `anImestream` |
 | Application ID | `divergent.sofikuw.anImestream` | `app.animestream` |
 
 Because the identities differ, both builds can be installed side by side.
@@ -209,12 +237,14 @@ Both can also be dispatched manually from **Actions → Run workflow**, choosing
 the branch, release channel (`stable`, `prerelease`, `beta`, `alpha`), an
 optional existing tag, and whether to create a GitHub Release.
 
-Tags are serial per version and channel — `divergent-android-v1.2.7-beta.001`,
-`.002`, … — so the same version can be built again without editing
-`pubspec.yaml`, and the release title states which build is newest
-(`Divergent 1.2.7 · beta #002`). Each release body is generated from the commit
-subjects since the previous tag, grouped into **Added**, **Changed**, **Fixed**,
-**Removed** and **Other**, and opens with the divergence meter.
+Each version and channel owns **one rolling tag** —
+`divergent-android-v1.2.8-beta`, `divergent-ios-v1.2.8-beta` — so a rebuild
+replaces that release and its assets instead of piling up a new release per
+build. The release title carries a three-digit build serial
+(`Divergent 1.2.8 · beta #012`) so the newest build is still obvious. Each
+release body is generated from the commit subjects since the previous tag,
+grouped into **Added**, **Changed**, **Fixed**, **Removed** and **Other**, and
+opens with the divergence meter.
 
 ## Project structure
 
@@ -245,6 +275,9 @@ Release history lives in [changelog.md](changelog.md).
 
 - **Original project:** [FrostNova / frostnova721](https://github.com/frostnova721/animestream)
 - **iOS and standalone build:** [sofikuw](https://github.com/sofikuw)
+- **ASS subtitle rendering:** [jepsefan](https://github.com/jepsefan) — the
+  `assrender` Android native library and integration reference behind native
+  hardware-accelerated ASS subtitle rendering.
 
 Built with Flutter and community provider extensions. Thanks to their
 maintainers.
@@ -255,12 +288,7 @@ Licensed under the **GNU General Public License v3.0**. See [LICENSE](LICENSE).
 
 ## Disclaimer
 
-anImestream does not host, provide or distribute anime or manga content. It
+Divergent does not host, provide or distribute anime or manga content. It
 accesses third-party sources and APIs chosen by the user. Users are responsible
 for complying with applicable laws, terms of service and copyright
 requirements.
-
-
-## Credits & Acknowledgments
-
-- **jepsefan** ([@jepsefan](https://github.com/jepsefan)) — For the `assrender` Android native library and integration reference (`animestream-test`), enabling native hardware-accelerated ASS subtitle rendering in the app. Special thanks and contributor invitation!
