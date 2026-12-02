@@ -33,6 +33,7 @@ class _AccountSettingState extends State<AccountSetting> {
   bool anilistLoggedIn = false;
   bool simklLoggedIn = false;
   bool malLoggedIn = false;
+  bool kitsuLoggedIn = false;
   bool discordLoggedIn = false;
   bool hasDiscordToken = false;
   String? discordUsername;
@@ -73,6 +74,7 @@ class _AccountSettingState extends State<AccountSetting> {
     final aniToken = await getSecureVal(SecureStorageKey.anilistToken);
     final simklToken = await getSecureVal(SecureStorageKey.simklToken);
     final malToken = await getSecureVal(SecureStorageKey.malToken);
+    final kitsuToken = await getSecureVal(SecureStorageKey.kitsuToken);
     final discordToken = await getSecureVal(SecureStorageKey.discordToken);
     var discordName = await getSecureVal(SecureStorageKey.discordUsername);
     if (discordToken != null && (discordName == null || discordName.isEmpty)) {
@@ -89,6 +91,7 @@ class _AccountSettingState extends State<AccountSetting> {
         anilistLoggedIn = aniToken != null;
         simklLoggedIn = simklToken != null;
         malLoggedIn = malToken != null;
+        kitsuLoggedIn = kitsuToken != null;
         discordLoggedIn =
             discordToken != null || (!mobile && (currentUserSettings?.enableDiscordRichPresence ?? false));
         hasDiscordToken = discordToken != null;
@@ -140,6 +143,16 @@ class _AccountSettingState extends State<AccountSetting> {
     }
   }
 
+  Future<void> _fetchKitsuProfile() async {
+    try {
+      final res = await KitsuLogin().initiateLogin();
+      if (mounted) setState(() => kitsuLoggedIn = res);
+    } catch (err) {
+      if (mounted) floatingSnackBar("Kitsu login failed: ${err.toString()}");
+      if (mounted) setState(() => kitsuLoggedIn = false);
+    }
+  }
+
   void _handleLogout(Databases db) async {
     switch (db) {
       case Databases.anilist:
@@ -153,6 +166,10 @@ class _AccountSettingState extends State<AccountSetting> {
       case Databases.mal:
         await MALLogin().removeToken();
         if (mounted) setState(() => malLoggedIn = false);
+        break;
+      case Databases.kitsu:
+        await KitsuLogin().removeToken();
+        if (mounted) setState(() => kitsuLoggedIn = false);
         break;
     }
     floatingSnackBar("Logged out successfully!");
@@ -170,6 +187,9 @@ class _AccountSettingState extends State<AccountSetting> {
           break;
         case Databases.mal:
           logged = await MALLogin().initiateLogin();
+          break;
+        case Databases.kitsu:
+          logged = await KitsuLogin().initiateLogin();
           break;
       }
 
@@ -232,6 +252,10 @@ class _AccountSettingState extends State<AccountSetting> {
                             case Databases.mal:
                               isLoggedIn = malLoggedIn;
                               userModal = malUser;
+                              break;
+                            case Databases.kitsu:
+                              isLoggedIn = kitsuLoggedIn;
+                              userModal = null;
                               break;
                           }
 

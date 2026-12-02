@@ -5,6 +5,8 @@ import 'package:animestream/core/database/anilist/anilist.dart';
 import 'package:animestream/core/database/database.dart';
 import 'package:animestream/core/database/mal/mal.dart';
 import 'package:animestream/core/database/simkl/simkl.dart';
+import 'package:animestream/core/database/kitsu/kitsu.dart';
+import 'package:animestream/core/database/kitsu/login.dart';
 import 'package:animestream/core/database/types.dart';
 import 'package:animestream/core/metadata/metadataFallback.dart';
 
@@ -25,6 +27,8 @@ class DatabaseHandler extends Database {
         return Simkl();
       case Databases.mal:
         return MAL();
+      case Databases.kitsu:
+        return Kitsu();
       // default:
       //   throw Exception("NOT_AN_OPTION_LIL_BRO");
     }

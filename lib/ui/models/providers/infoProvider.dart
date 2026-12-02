@@ -287,6 +287,7 @@ class InfoProvider extends ChangeNotifier {
 
     final s = _altDatabases.toSet();
     Future<List<AlternateDatabaseId>>? simklFuture;
+    Future<List<AlternateDatabaseId>>? kitsuFuture;
 
     try {
       if (!isFallback &&
@@ -308,9 +309,24 @@ class InfoProvider extends ChangeNotifier {
             return <AlternateDatabaseId>[];
           }
         }();
+        //fetch ids from kitsu and save em
+        kitsuFuture = () async {
+          try {
+            final res = await DatabaseHandler(database: Databases.kitsu).search("https://kitsu.app/api/edge?filter[text]=anime+id+$id");
+            if (res.isEmpty) return <AlternateDatabaseId>[];
+            final info = await DatabaseHandler(database: Databases.kitsu).getAnimeInfo(res[0].id);
+            return info.alternateDatabases;
+          } catch (err) {
+            Logs.app.log("[INFO] couldnt fetch kitsu data. ${err.toString()}");
+            if (currentUserSettings?.showErrors ?? false) {
+              floatingSnackBar("Couldnt fetch kitsu data");
+            }
+            return <AlternateDatabaseId>[];
+          }
+        }();
       }
 
-      final futures = await Future.wait([DatabaseHandler().getAnimeInfo(id), if (simklFuture != null) simklFuture]);
+      final futures = await Future.wait([DatabaseHandler().getAnimeInfo(id), if (simklFuture != null) simklFuture, if (kitsuFuture != null) kitsuFuture]);
 
       final info = futures[0] as DatabaseInfo;
       s.addAll(info.alternateDatabases);

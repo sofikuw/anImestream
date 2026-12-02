@@ -37,7 +37,12 @@ enum SecureStorageKey {
   malAuthResponse("mal_auth_response"),
 
   //codes
-  malChallengeVerifier("mal_challenge_verifier");
+  malChallengeVerifier("mal_challenge_verifier"),
+
+  //kitsu
+  kitsuToken("kitsu_token"),
+  kitsuUsername("kitsu_username"),
+  kitsuPassword("kitsu_password");
 
   final String _rawName;
 

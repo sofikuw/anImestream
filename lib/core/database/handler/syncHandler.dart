@@ -4,6 +4,7 @@ import 'package:animestream/core/database/anilist/mutations.dart';
 import 'package:animestream/core/database/database.dart';
 import 'package:animestream/core/database/mal/mutations.dart';
 import 'package:animestream/core/database/simkl/mutations.dart';
+import 'package:animestream/core/database/kitsu/mutations.dart';
 import 'package:animestream/core/database/types.dart';
 
 class SyncHandler extends DatabaseMutation {
@@ -140,6 +141,8 @@ class SyncHandler extends DatabaseMutation {
         return SimklMutation();
       case Databases.mal:
         return MALMutation();
+      case Databases.kitsu:
+        return KitsuMutations();
       // default:
       // throw Exception("NOT_AN_OPTION_LIL_BRO");
     }
