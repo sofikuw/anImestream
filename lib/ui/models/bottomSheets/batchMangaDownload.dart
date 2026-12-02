@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'package:animestream/core/anime/downloader/downloader.dart';
+import 'package:animestream/core/anime/downloader/downloaderHelper.dart';
 import 'package:animestream/core/app/runtimeDatas.dart';
 import 'package:animestream/core/manga/mangaDownloader.dart';
 import 'package:animestream/core/manga/mangaProvider.dart';
@@ -66,6 +67,11 @@ class _BatchMangaDownloadSheetState extends State<BatchMangaDownloadSheet> {
   Future<void> _start() async {
     final indices = _selected.toList()..sort();
     Navigator.pop(context);
+
+    // Ask once before the pool starts: two workers hitting the permission
+    // dialog at the same time can leave one of them reading the answer as a
+    // denial while the user is still deciding.
+    if (!await DownloaderHelper().checkAndRequestPermission()) return;
 
     var ok = 0;
     var failed = 0;
