@@ -203,7 +203,7 @@ class AnilistQueries {
       return AnimeMetadataRouter.instance.recommended();
     }
     try {
-      return await _getRecommendedAnimesFromAniList();
+      return await _getRecommendedFromAniList(type: 'ANIME');
     } catch (err) {
       Logs.app.log(
         '[anilist] recommendations failed, trying metadata fallback: $err',
@@ -212,34 +212,39 @@ class AnilistQueries {
     }
   }
 
-  Future<List<AnilistRecommendations>> _getRecommendedAnimesFromAniList() async {
-    final String query = '''{
+  Future<List<AnilistRecommendations>> getRecommendedManga() async {
+    if (!AnimeMetadataRouter.instance.anilistEnabled) return const [];
+    try {
+      return await _getRecommendedFromAniList(type: 'MANGA');
+    } catch (err) {
+      Logs.app.log('[anilist] manga recommendations failed: $err');
+      return const [];
+    }
+  }
+
+  Future<List<AnilistRecommendations>> _getRecommendedFromAniList({required String type}) async {
+    final query = '''{
   Page(perPage: 25) {
     recommendations(onList: true) {
       mediaRecommendation {
         id
-        title {
-          english
-          romaji
-          native
-        }
+        title { english romaji native }
         averageScore
-        coverImage {
-          large
-        }
+        coverImage { large }
         type
       }
     }
   }
 }''';
-    final String? token = await getSecureVal(SecureStorageKey.anilistToken);
+    final token = await getSecureVal(SecureStorageKey.anilistToken);
     final res = await Anilist().fetchQuery(query, null,
         token: token, cacheDuration: const Duration(hours: 6));
     final recommendations = res['Page']['recommendations'];
-    List<AnilistRecommendations> recommendationList = [];
+    final out = <AnilistRecommendations>[];
     for (final item in recommendations) {
       final rec = item['mediaRecommendation'];
-      recommendationList.add(
+      if (rec == null || rec['type'] != type) continue;
+      out.add(
         AnilistRecommendations(
           cover: rec['coverImage']['large'],
           id: rec['id'],
@@ -252,7 +257,7 @@ class AnilistQueries {
         ),
       );
     }
-    return recommendationList;
+    return out;
   }
 
   Future<AnilistUserStats> getUserStats(String userName) async {

@@ -68,20 +68,13 @@ class MainNavProvider extends ChangeNotifier {
   List<TrendingResult> _trendingList = [];
   List<AnimeCard> _popularList = [];
   List<AnimeCard> _recommendedList = [];
-  List<AnimeCard> _recentlyUpdatedList = [];
-  List<AnimeCard> _thisSeason = [];
 
   /// Manga rails on Discover.
-  ///
-  /// Held as built cards, exactly like the anime rails above, because
-  /// discover.dart's _scrollList takes a finished List<AnimeCard>.
   List<AnimeCard> _mangaTrendingList = [];
   List<AnimeCard> _mangaPopularList = [];
+  List<AnimeCard> _mangaRecommendedList = [];
 
-  // datas
   List<AnilistRecommendations> _recommendedListData = [];
-  List<RecentlyUpdatedResult> _recentlyUpdatedListData = [];
-  List<CurrentlyAiringResult> _thisSeasonData = [];
 
   bool _discoverDataLoaded = false;
   bool get discoverDataLoaded => _discoverDataLoaded;
@@ -152,20 +145,6 @@ class MainNavProvider extends ChangeNotifier {
 
   List<AnilistRecommendations> get recommendedListData => _recommendedListData;
 
-  List<AnimeCard> get recentlyUpdatedList => _recentlyUpdatedList;
-  set recentlyUpdatedList(List<AnimeCard> value) {
-    _recentlyUpdatedList = value;
-    notifyListeners();
-  }
-
-  List<RecentlyUpdatedResult> get recentlyUpdatedListData => _recentlyUpdatedListData;
-
-  List<AnimeCard> get thisSeason => _thisSeason;
-  set thisSeason(List<AnimeCard> value) {
-    _thisSeason = value;
-    notifyListeners();
-  }
-
   List<AnimeCard> get mangaTrendingList => _mangaTrendingList;
   set mangaTrendingList(List<AnimeCard> value) {
     _mangaTrendingList = value;
@@ -178,7 +157,11 @@ class MainNavProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  List<CurrentlyAiringResult> get thisSeasonData => _thisSeasonData;
+  List<AnimeCard> get mangaRecommendedList => _mangaRecommendedList;
+  set mangaRecommendedList(List<AnimeCard> value) {
+    _mangaRecommendedList = value;
+    notifyListeners();
+  }
 
   // Methods
 
@@ -291,33 +274,7 @@ class MainNavProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Fetch the recently updated list from Anilist API
-  Future<void> getRecentlyUpdated() async {
-    final list = await Anilist().recentlyUpdated();
-    // Refresh replaces the rail rather than appending to it.
-    _recentlyUpdatedListData.clear();
-    _recentlyUpdatedList.clear();
-    //to filter out the dupes
-    Set<int> ids = {};
-    for (final elem in list) {
-      if (!ids.contains(elem.id)) {
-        final title = elem.title['english'] ?? elem.title['romaji'] ?? '';
-        ids.add(elem.id);
-        recentlyUpdatedListData.add(elem);
-        recentlyUpdatedList.add(
-          Cards.animeCard(
-            elem.id,
-            (currentUserSettings?.nativeTitle ?? false) ? elem.title['native'] ?? title : title,
-            elem.cover,
-            rating: (elem.rating ?? 0) / 10,
-            isMobile: !tv && isAndroid,
-          ),
-        );
-      }
-    }
 
-    notifyListeners();
-  }
 
   void updateWatchedList(List<HomePageList> watchedList) {
     // _recentlyWatched = watchedList;
@@ -407,33 +364,21 @@ class MainNavProvider extends ChangeNotifier {
     recentlyWatched.state = LoadingState.loaded;
 
     final List<CurrentlyAiringResult> currentlyAiringResponse = futures[1] as List<CurrentlyAiringResult>;
-    _thisSeason.clear();
     if (currentlyAiringResponse.isEmpty) return;
 
     currentlyAiring.items = [];
-    _thisSeasonData = currentlyAiringResponse;
     currentlyAiringResponse.forEach((item) {
       currentlyAiring.items.add(
         HomePageList(
-            coverImage: item.cover,
-            id: item.id.toString(),
-            rating: item.rating,
-            title: item.title,
-            totalEpisodes: item.episodes,
-            watchedEpisodeCount: item.watchProgress),
-      );
-      currentlyAiring.state = LoadingState.loaded;
-
-      final title = item.title['english'] ?? item.title['romaji'] ?? '';
-      thisSeason.add(
-        Cards.animeCard(
-          item.id,
-          (currentUserSettings?.nativeTitle ?? false) ? item.title['native'] ?? title : title,
-          item.cover,
+          coverImage: item.cover,
+          id: item.id.toString(),
           rating: item.rating,
-          isMobile: !tv && isAndroid,
+          title: item.title,
+          totalEpisodes: item.episodes,
+          watchedEpisodeCount: item.watchProgress,
         ),
       );
+      currentlyAiring.state = LoadingState.loaded;
     });
 
     if (userName != null) {
@@ -494,6 +439,27 @@ class MainNavProvider extends ChangeNotifier {
     } catch (e) {
       Logs.app.log("Error loading manga popular: $e");
     }
+    try {
+      final rec = await AnilistQueries().getRecommendedManga();
+      _mangaRecommendedList = rec.map((item) {
+        final title = item.title['english'] ?? item.title['romaji'] ?? '';
+        final preferNative = currentUserSettings?.nativeTitle ?? false;
+        return Cards.animeCard(
+          item.id,
+          preferNative ? item.title['native'] ?? title : title,
+          item.cover,
+          rating: item.rating,
+          isMobile: isMobile,
+          shouldNavigate: false,
+          onTap: () => Navigator.of(_navContext!).push(
+            MaterialPageRoute(builder: (context) => MangaDetailsPage(id: item.id.toString())),
+          ),
+        );
+      }).toList(growable: false);
+      if (rec.isNotEmpty) loadedAny = true;
+    } catch (e) {
+      Logs.app.log("Error loading manga recommendations: $e");
+    }
 
     return loadedAny;
   }
@@ -544,7 +510,6 @@ class MainNavProvider extends ChangeNotifier {
     final loaded = await Future.wait<bool>([
       _runDiscoverPart('trending', getTrendingList),
       _runDiscoverPart('popular', getPopular),
-      _runDiscoverPart('recently updated', getRecentlyUpdated),
       _runDiscoverPart('recommended', getRecommended),
       getMangaDiscoverItems(),
     ]);

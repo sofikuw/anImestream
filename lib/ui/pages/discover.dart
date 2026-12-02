@@ -10,9 +10,7 @@ import 'package:flutter/material.dart';
 
 import 'package:animestream/core/app/runtimeDatas.dart';
 import 'package:animestream/ui/models/widgets/header.dart';
-import 'package:animestream/ui/pages/genres.dart';
 import 'package:animestream/ui/pages/info.dart';
-import 'package:animestream/ui/pages/news.dart';
 import 'package:animestream/ui/pages/settingPages/common.dart';
 import 'package:pull_to_refresh/pull_to_refresh.dart';
 
@@ -45,12 +43,11 @@ class _DiscoverState extends State<Discover> {
     _pageController.addListener(onScroll);
   }
 
-  final recentlyUpdatedScrollController = ScrollController(),
-      thisSeasonScrollController = ScrollController(),
-      popularScrollController = ScrollController(),
-      recommendedScrollController = ScrollController(),
-      mangaTrendingScrollController = ScrollController(),
-      mangaPopularScrollController = ScrollController();
+  final popularScrollController = ScrollController();
+  final recommendedScrollController = ScrollController();
+  final mangaTrendingScrollController = ScrollController();
+
+  bool _mangaMode = false;
 
   int currentPage = 0;
   final PageController _pageController = PageController();
@@ -104,124 +101,64 @@ class _DiscoverState extends State<Discover> {
           physics: isHoveredOverScrollList ? NeverScrollableScrollPhysics() : null,
           child: Column(
             children: [
-              Stack(
-                children: [
-                  Container(
-                    // margin: EdgeInsets.only(top: 30),
-                    height: (Platform.isWindows || Platform.isLinux) ? 450 : 370,
-                    // width: double.infinity,
-                    child: widget.mainNavProvider.trendingList.length > 0
-                        ? _trendingAnimesPageView()
-                        : Container(
-                            child: Center(
-                              child: widget.mainNavProvider.discoverDataLoaded ||
-                                      widget.mainNavProvider.discoverError
+              if (_mangaMode)
+                Padding(
+                  padding: pagePadding(context).copyWith(left: 0),
+                  child: buildHeader("Explore", context, afterNavigation: () => setState(() {})),
+                )
+              else
+                Stack(
+                  children: [
+                    SizedBox(
+                      height: (Platform.isWindows || Platform.isLinux) ? 450 : 370,
+                      child: widget.mainNavProvider.trendingList.isNotEmpty
+                          ? _trendingAnimesPageView()
+                          : Center(
+                              child: widget.mainNavProvider.discoverDataLoaded || widget.mainNavProvider.discoverError
                                   ? _unavailableLabel("Trending is unavailable right now")
-                                  : CircularProgressIndicator(
-                                      color: appTheme.accentColor,
-                                    ),
+                                  : CircularProgressIndicator(color: appTheme.accentColor),
                             ),
-                          ),
-                  ),
-                  Padding(
-                    padding: pagePadding(context).copyWith(left: 0),
-                    child: buildHeader("Explore", context, afterNavigation: () => setState(() {})),
-                  )
-                ],
-              ),
+                    ),
+                    Padding(
+                      padding: pagePadding(context).copyWith(left: 0),
+                      child: buildHeader("Explore", context, afterNavigation: () => setState(() {})),
+                    ),
+                  ],
+                ),
               if (widget.mainNavProvider.discoverError) _discoverErrorBanner(),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Container(
-                    margin: EdgeInsets.only(top: 30, right: 25),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(20),
-                      onTap: () {
-                        Navigator.of(context).push(MaterialPageRoute(builder: (context) => News()));
-                      },
-                      child: Container(
-                        height: 75,
-                        width: 150,
-                        decoration: BoxDecoration(
-                          // color: Colors.black,
-                          borderRadius: BorderRadius.circular(20),
-                          image: DecorationImage(
-                              image: AssetImage(
-                                'lib/assets/images/chisato.jpeg',
-                              ),
-                              fit: BoxFit.cover,
-                              opacity: 0.4),
-                          border: Border.all(color: appTheme.accentColor),
-                        ),
-                        child: Center(
-                          child: Text(
-                            "News",
-                            style: TextStyle(
-                              color: appTheme.textMainColor,
-                              fontFamily: "NotoSans",
-                              fontWeight: FontWeight.bold,
-                              fontSize: 24,
-                            ),
-                          ),
-                        ),
+              Padding(
+                padding: const EdgeInsets.only(top: 24, left: 20, right: 20),
+                child: Row(
+                  children: [
+                    Container(
+                      decoration: BoxDecoration(
+                        color: appTheme.textMainColor.withAlpha(15),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                      child: Row(
+                        children: [
+                          _modeChip("Anime", !_mangaMode, () => setState(() => _mangaMode = false)),
+                          _modeChip("Manga", _mangaMode, () => setState(() => _mangaMode = true)),
+                        ],
                       ),
                     ),
-                  ),
-                  Container(
-                    margin: EdgeInsets.only(top: 30),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(20),
-                      onTap: () {
-                        Navigator.of(context).push(MaterialPageRoute(builder: (context) => GenresPage()));
-                      },
-                      child: Container(
-                        height: 75,
-                        width: 150,
-                        decoration: BoxDecoration(
-                          // color: Colors.black,
-                          borderRadius: BorderRadius.circular(20),
-                          image: DecorationImage(
-                              image: AssetImage(
-                                'lib/assets/images/mitsuha.jpg',
-                              ),
-                              fit: BoxFit.cover,
-                              opacity: 0.4),
-                          border: Border.all(color: appTheme.accentColor),
-                        ),
-                        child: Center(
-                          child: Text(
-                            "Genres",
-                            style: TextStyle(
-                              color: appTheme.textMainColor,
-                              fontFamily: "NotoSans",
-                              fontWeight: FontWeight.bold,
-                              fontSize: 24,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-              // Anime first: trending is the hero above, then the popular rail.
-              _itemTitle("Popular", popularScrollController),
-              _scrollList(widget.mainNavProvider.popularList, popularScrollController),
-              _itemTitle("Recommended", recommendedScrollController),
-              _scrollList(widget.mainNavProvider.recommendedList, recommendedScrollController),
-              // Manga rails. Same _itemTitle/_scrollList pair as the anime
-              // rails above. Their cards add a format line under the title, so
-              // _scrollList gives those rails the extra height that line needs.
-              _itemTitle("Manga trending", mangaTrendingScrollController),
-              _scrollList(widget.mainNavProvider.mangaTrendingList, mangaTrendingScrollController),
-              _itemTitle("Manga popular", mangaPopularScrollController),
-              _scrollList(widget.mainNavProvider.mangaPopularList, mangaPopularScrollController),
-              // Release schedule last: what changed recently, then the season.
-              _itemTitle("Recently updated", recentlyUpdatedScrollController),
-              _scrollList(widget.mainNavProvider.recentlyUpdatedList, recentlyUpdatedScrollController),
-              _itemTitle("This season", thisSeasonScrollController),
-              _scrollList(widget.mainNavProvider.thisSeason, thisSeasonScrollController),
+              if (_mangaMode) ...[
+                _itemTitle("Trending", mangaTrendingScrollController),
+                _scrollList(widget.mainNavProvider.mangaTrendingList, mangaTrendingScrollController),
+                _itemTitle("Popular", popularScrollController),
+                _scrollList(widget.mainNavProvider.mangaPopularList, popularScrollController),
+                _itemTitle("Recommended", recommendedScrollController),
+                _scrollList(widget.mainNavProvider.mangaRecommendedList, recommendedScrollController),
+              ] else ...[
+                _itemTitle("Popular", popularScrollController),
+                _scrollList(widget.mainNavProvider.popularList, popularScrollController),
+                _itemTitle("Recommended", recommendedScrollController),
+                _scrollList(widget.mainNavProvider.recommendedList, recommendedScrollController),
+              ],
               footSpace(),
             ],
           ),
@@ -247,6 +184,29 @@ class _DiscoverState extends State<Discover> {
           fontFamily: "NunitoSans",
           fontSize: 14,
         ),
+      ),
+    );
+  }
+
+  Widget _modeChip(String label, bool selected, VoidCallback onTap) {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
+      decoration: BoxDecoration(
+        color: selected ? appTheme.accentColor : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: IconButton(
+        onPressed: onTap,
+        style: ElevatedButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+        icon: Text(
+          label,
+          style: TextStyle(
+            color: selected ? appTheme.onAccent : appTheme.textMainColor,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
       ),
     );
   }
@@ -513,6 +473,9 @@ class _DiscoverState extends State<Discover> {
   void dispose() {
     super.dispose();
     _pageController.dispose();
+    popularScrollController.dispose();
+    recommendedScrollController.dispose();
+    mangaTrendingScrollController.dispose();
     if (timer != null && timer!.isActive) timer?.cancel();
   }
 }
