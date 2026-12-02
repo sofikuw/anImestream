@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:animestream/core/app/runtimeDatas.dart';
 import 'package:animestream/ui/models/widgets/header.dart';
 import 'package:animestream/ui/pages/info.dart';
+import 'package:animestream/ui/pages/mangaDetails.dart';
 import 'package:animestream/ui/pages/settingPages/common.dart';
 import 'package:pull_to_refresh/pull_to_refresh.dart';
 
@@ -45,15 +46,17 @@ class _DiscoverState extends State<Discover> {
 
   final popularScrollController = ScrollController();
   final recommendedScrollController = ScrollController();
-  final mangaTrendingScrollController = ScrollController();
+  final thisSeasonScrollController = ScrollController();
 
   bool _mangaMode = false;
 
   int currentPage = 0;
+  int mangaCurrentPage = 0;
   final PageController _pageController = PageController();
+  final PageController _mangaPageController = PageController();
   Timer? timer;
-  // bool trendingLoaded = false, recentlyUpdatedLoaded = false, recommendedLoaded = false;
   double page = 0;
+  double mangaPage = 0;
 
   void onScroll() {
     setState(() {
@@ -64,14 +67,18 @@ class _DiscoverState extends State<Discover> {
   Future<void> pageTimeout() async {
     if (timer != null && timer!.isActive) timer!.cancel();
     timer = Timer(Duration(seconds: 5), () {
-      if (currentPage < widget.mainNavProvider.trendingList.length - 1) {
-        currentPage++;
-      } else
-        currentPage = 0;
-      if (mounted)
-        setState(() {
-          _pageController.animateToPage(currentPage, duration: Duration(milliseconds: 400), curve: Curves.easeOut);
-        });
+      final manga = _mangaMode;
+      final len = manga
+          ? widget.mainNavProvider.mangaTrendingData.length
+          : widget.mainNavProvider.trendingList.length;
+      if (len == 0) return;
+      if (manga) {
+        mangaCurrentPage = mangaCurrentPage < len - 1 ? mangaCurrentPage + 1 : 0;
+        if (mounted) _mangaPageController.animateToPage(mangaCurrentPage, duration: const Duration(milliseconds: 400), curve: Curves.easeOut);
+      } else {
+        currentPage = currentPage < len - 1 ? currentPage + 1 : 0;
+        if (mounted) _pageController.animateToPage(currentPage, duration: const Duration(milliseconds: 400), curve: Curves.easeOut);
+      }
     });
   }
 
@@ -81,7 +88,8 @@ class _DiscoverState extends State<Discover> {
 
   @override
   Widget build(BuildContext context) {
-    if (!initialTimeOutCalled && widget.mainNavProvider.trendingList.length > 0) {
+    final heroLen = _mangaMode ? widget.mainNavProvider.mangaTrendingData.length : widget.mainNavProvider.trendingList.length;
+    if (!initialTimeOutCalled && heroLen > 0) {
       pageTimeout();
       initialTimeOutCalled = true;
     }
@@ -101,63 +109,39 @@ class _DiscoverState extends State<Discover> {
           physics: isHoveredOverScrollList ? NeverScrollableScrollPhysics() : null,
           child: Column(
             children: [
-              if (_mangaMode)
-                Padding(
-                  padding: pagePadding(context).copyWith(left: 0),
-                  child: buildHeader("Explore", context, afterNavigation: () => setState(() {})),
-                )
-              else
-                Stack(
-                  children: [
-                    SizedBox(
-                      height: (Platform.isWindows || Platform.isLinux) ? 450 : 370,
-                      child: widget.mainNavProvider.trendingList.isNotEmpty
-                          ? _trendingAnimesPageView()
-                          : Center(
-                              child: widget.mainNavProvider.discoverDataLoaded || widget.mainNavProvider.discoverError
-                                  ? _unavailableLabel("Trending is unavailable right now")
-                                  : CircularProgressIndicator(color: appTheme.accentColor),
-                            ),
-                    ),
-                    Padding(
-                      padding: pagePadding(context).copyWith(left: 0),
-                      child: buildHeader("Explore", context, afterNavigation: () => setState(() {})),
-                    ),
-                  ],
-                ),
-              if (widget.mainNavProvider.discoverError) _discoverErrorBanner(),
-              Padding(
-                padding: const EdgeInsets.only(top: 24, left: 20, right: 20),
-                child: Row(
-                  children: [
-                    Container(
-                      decoration: BoxDecoration(
-                        color: appTheme.textMainColor.withAlpha(15),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                      child: Row(
-                        children: [
-                          _modeChip("Anime", !_mangaMode, () => setState(() => _mangaMode = false)),
-                          _modeChip("Manga", _mangaMode, () => setState(() => _mangaMode = true)),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
+              Stack(
+                children: [
+                  SizedBox(
+                    height: (Platform.isWindows || Platform.isLinux) ? 450 : 370,
+                    child: _mangaMode
+                        ? (widget.mainNavProvider.mangaTrendingData.isNotEmpty
+                            ? _trendingMangaPageView()
+                            : _heroPlaceholder())
+                        : (widget.mainNavProvider.trendingList.isNotEmpty
+                            ? _trendingAnimesPageView()
+                            : _heroPlaceholder()),
+                  ),
+                  Padding(
+                    padding: pagePadding(context).copyWith(left: 0),
+                    child: buildHeader("Explore", context, afterNavigation: () => setState(() {}), extraAction: _modeToggle()),
+                  ),
+                ],
               ),
+              if (widget.mainNavProvider.discoverError) _discoverErrorBanner(),
               if (_mangaMode) ...[
-                _itemTitle("Trending", mangaTrendingScrollController),
-                _scrollList(widget.mainNavProvider.mangaTrendingList, mangaTrendingScrollController),
                 _itemTitle("Popular", popularScrollController),
                 _scrollList(widget.mainNavProvider.mangaPopularList, popularScrollController),
                 _itemTitle("Recommended", recommendedScrollController),
                 _scrollList(widget.mainNavProvider.mangaRecommendedList, recommendedScrollController),
+                _itemTitle("This season", thisSeasonScrollController),
+                _scrollList(widget.mainNavProvider.mangaThisSeason, thisSeasonScrollController),
               ] else ...[
                 _itemTitle("Popular", popularScrollController),
                 _scrollList(widget.mainNavProvider.popularList, popularScrollController),
                 _itemTitle("Recommended", recommendedScrollController),
                 _scrollList(widget.mainNavProvider.recommendedList, recommendedScrollController),
+                _itemTitle("This season", thisSeasonScrollController),
+                _scrollList(widget.mainNavProvider.thisSeason, thisSeasonScrollController),
               ],
               footSpace(),
             ],
@@ -188,25 +172,27 @@ class _DiscoverState extends State<Discover> {
     );
   }
 
-  Widget _modeChip(String label, bool selected, VoidCallback onTap) {
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
-      decoration: BoxDecoration(
-        color: selected ? appTheme.accentColor : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
-      ),
+  Widget _modeToggle() {
+    return SizedBox(
+      width: 40,
+      height: 40,
       child: IconButton(
-        onPressed: onTap,
-        style: ElevatedButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))),
+        onPressed: () {
+          setState(() => _mangaMode = !_mangaMode);
+          pageTimeout();
+        },
+        tooltip: _mangaMode ? 'Switch to anime' : 'Switch to manga',
+        padding: EdgeInsets.zero,
+        splashRadius: 20,
         icon: Text(
-          label,
+          _mangaMode ? 'M' : 'A',
           style: TextStyle(
-            color: selected ? appTheme.onAccent : appTheme.textMainColor,
+            color: appTheme.textMainColor,
+            fontFamily: 'Rubik',
             fontWeight: FontWeight.bold,
+            fontSize: 18,
           ),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-        constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
       ),
     );
   }
@@ -267,6 +253,120 @@ class _DiscoverState extends State<Discover> {
         ],
       ),
     );
+  }
+
+  Widget _heroPlaceholder() {
+    return Center(
+      child: widget.mainNavProvider.discoverDataLoaded || widget.mainNavProvider.discoverError
+          ? _unavailableLabel("Trending is unavailable right now")
+          : CircularProgressIndicator(color: appTheme.accentColor),
+    );
+  }
+
+  PageView _trendingMangaPageView() {
+    return PageView.builder(
+        pageSnapping: true,
+        controller: _mangaPageController,
+        allowImplicitScrolling: true,
+        onPageChanged: (p) async {
+          mangaCurrentPage = p;
+          setState(() => mangaPage = p.toDouble());
+          await pageTimeout();
+        },
+        scrollDirection: Axis.horizontal,
+        itemBuilder: (context, index) {
+          final list = widget.mainNavProvider.mangaTrendingData;
+          final moddedIndex = index % list.length;
+          final item = list[moddedIndex];
+          final title = item.title;
+          return GestureDetector(
+            onTap: () => Navigator.push(context, MaterialPageRoute(builder: (context) => MangaDetailsPage(id: item.id))),
+            child: Stack(
+              alignment: Alignment.center,
+              fit: StackFit.expand,
+              children: [
+                ClipRRect(
+                  child: ImageFiltered(
+                    imageFilter: ImageFilter.blur(sigmaX: 5, sigmaY: 5),
+                    child: Image.network(
+                      item.cover ?? '',
+                      alignment: Alignment((index - mangaPage).clamp(-1, 1).toDouble(), 1),
+                      opacity: const AlwaysStoppedAnimation(0.5),
+                      frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+                        if (wasSynchronouslyLoaded) return child;
+                        return AnimatedOpacity(opacity: frame == null ? 0 : 1, duration: const Duration(milliseconds: 150), child: child);
+                      },
+                      height: 360,
+                      fit: BoxFit.cover,
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: EdgeInsets.only(left: 20.0, top: MediaQuery.of(context).padding.top + 50),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(20),
+                        child: CachedNetworkImage(
+                          imageUrl: item.cover ?? '',
+                          height: 170,
+                          width: 120,
+                          fit: BoxFit.cover,
+                          placeholder: (context, url) => Container(color: appTheme.backgroundSubColor),
+                        ),
+                      ),
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.only(left: 10, right: 10),
+                          width: 250,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 10.0),
+                                child: Text(
+                                  title,
+                                  style: TextStyle(
+                                    color: appTheme.textMainColor,
+                                    fontFamily: 'NunitoSans',
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.bold,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  maxLines: 2,
+                                ),
+                              ),
+                              Text(
+                                (item.genres.isNotEmpty ? item.genres : [item.format ?? '']).whereType<String>().where((e) => e.isNotEmpty).join(', '),
+                                style: TextStyle(color: appTheme.textMainColor.withAlpha(145), fontFamily: 'NunitoSans', fontSize: 15, fontWeight: FontWeight.bold, overflow: TextOverflow.ellipsis),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.only(top: 10),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.star, color: appTheme.textMainColor, size: 20),
+                                    Text(
+                                      "${item.rating ?? '??'}",
+                                      style: TextStyle(color: appTheme.textMainColor, fontFamily: "Rubik", fontSize: 17),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      )
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        });
   }
 
   PageView _trendingAnimesPageView() {
@@ -473,9 +573,10 @@ class _DiscoverState extends State<Discover> {
   void dispose() {
     super.dispose();
     _pageController.dispose();
+    _mangaPageController.dispose();
     popularScrollController.dispose();
     recommendedScrollController.dispose();
-    mangaTrendingScrollController.dispose();
+    thisSeasonScrollController.dispose();
     if (timer != null && timer!.isActive) timer?.cancel();
   }
 }

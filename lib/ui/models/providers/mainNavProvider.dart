@@ -68,11 +68,14 @@ class MainNavProvider extends ChangeNotifier {
   List<TrendingResult> _trendingList = [];
   List<AnimeCard> _popularList = [];
   List<AnimeCard> _recommendedList = [];
+  List<AnimeCard> _thisSeason = [];
 
   /// Manga rails on Discover.
   List<AnimeCard> _mangaTrendingList = [];
   List<AnimeCard> _mangaPopularList = [];
   List<AnimeCard> _mangaRecommendedList = [];
+  List<AnimeCard> _mangaThisSeason = [];
+  List<MangaSummary> _mangaTrendingData = [];
 
   List<AnilistRecommendations> _recommendedListData = [];
 
@@ -143,6 +146,21 @@ class MainNavProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> getThisSeason() async {
+    final list = await Anilist().getCurrentlyAiringAnime();
+    _thisSeason = list.map((item) {
+      final title = item.title['english'] ?? item.title['romaji'] ?? '';
+      return Cards.animeCard(
+        item.id,
+        (currentUserSettings?.nativeTitle ?? false) ? item.title['native'] ?? title : title,
+        item.cover,
+        rating: item.rating,
+        isMobile: !tv && isAndroid,
+      );
+    }).toList(growable: false);
+    notifyListeners();
+  }
+
   List<AnilistRecommendations> get recommendedListData => _recommendedListData;
 
   List<AnimeCard> get mangaTrendingList => _mangaTrendingList;
@@ -150,6 +168,8 @@ class MainNavProvider extends ChangeNotifier {
     _mangaTrendingList = value;
     notifyListeners();
   }
+
+  List<MangaSummary> get mangaTrendingData => _mangaTrendingData;
 
   List<AnimeCard> get mangaPopularList => _mangaPopularList;
   set mangaPopularList(List<AnimeCard> value) {
@@ -162,6 +182,9 @@ class MainNavProvider extends ChangeNotifier {
     _mangaRecommendedList = value;
     notifyListeners();
   }
+
+  List<AnimeCard> get thisSeason => _thisSeason;
+  List<AnimeCard> get mangaThisSeason => _mangaThisSeason;
 
   // Methods
 
@@ -427,6 +450,7 @@ class MainNavProvider extends ChangeNotifier {
 
     try {
       final trending = await source.getTrending();
+      _mangaTrendingData = trending;
       _mangaTrendingList = trending.map((manga) => _mangaCard(manga, isMobile)).toList(growable: false);
       loadedAny = true;
     } catch (e) {
@@ -438,6 +462,13 @@ class MainNavProvider extends ChangeNotifier {
       loadedAny = true;
     } catch (e) {
       Logs.app.log("Error loading manga popular: $e");
+    }
+    try {
+      final season = await source.getThisSeason();
+      _mangaThisSeason = season.map((manga) => _mangaCard(manga, isMobile)).toList(growable: false);
+      if (season.isNotEmpty) loadedAny = true;
+    } catch (e) {
+      Logs.app.log("Error loading manga this season: $e");
     }
     try {
       final rec = await AnilistQueries().getRecommendedManga();
@@ -460,6 +491,9 @@ class MainNavProvider extends ChangeNotifier {
     } catch (e) {
       Logs.app.log("Error loading manga recommendations: $e");
     }
+    // Recommendations need on-list data; fall back to popular so the rail
+    // is never empty when AniList simply has no manga recs for this user.
+    if (_mangaRecommendedList.isEmpty) _mangaRecommendedList = _mangaPopularList;
 
     return loadedAny;
   }
@@ -511,6 +545,7 @@ class MainNavProvider extends ChangeNotifier {
       _runDiscoverPart('trending', getTrendingList),
       _runDiscoverPart('popular', getPopular),
       _runDiscoverPart('recommended', getRecommended),
+      _runDiscoverPart('this season', getThisSeason),
       getMangaDiscoverItems(),
     ]);
 

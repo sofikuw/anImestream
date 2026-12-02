@@ -94,6 +94,22 @@ class AnilistManga implements MangaMetadataSource {
     }
   ''');
 
+  /// Currently publishing manga, the manga reading of "this season".
+  Future<List<MangaSummary>> getThisSeason() async {
+    try {
+      return await _list('''
+        query {
+          Page(perPage: 25) {
+            media($_mangaOnly, status: RELEASING, sort: POPULARITY_DESC) { $_summaryFields }
+          }
+        }
+      ''');
+    } catch (err) {
+      Logs.app.log('[anilist] manga this-season failed: $err');
+      return const <MangaSummary>[];
+    }
+  }
+
   @override
   Future<List<MangaSummary>> getLatest() async {
     if (!MangaMetadataRouter.instance.anilistEnabled) {

@@ -10,7 +10,7 @@ const _sectionCodes = {
   'Manga': '04',
 };
 
-Container buildHeader(String title, BuildContext context, {void Function()? afterNavigation}) {
+Container buildHeader(String title, BuildContext context, {void Function()? afterNavigation, Widget? extraAction}) {
   final code = _sectionCodes[title];
 
   return Container(
@@ -88,6 +88,10 @@ Container buildHeader(String title, BuildContext context, {void Function()? afte
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (extraAction != null) ...[
+                extraAction,
+                SizedBox(width: 2),
+              ],
               _headerAction(
                 tooltip: "Downloads",
                 icon: Icons.download_rounded,
