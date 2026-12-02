@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:animestream/core/app/runtimeDatas.dart';
 import 'package:animestream/core/app/update.dart';
 import 'package:animestream/core/app/version.dart';
@@ -201,6 +203,24 @@ class _AppInfoSettingState extends State<AppInfoSetting> {
             suffixIcon: Icon(Icons.refresh_rounded, size: 20, color: appTheme.textSubColor),
           ),
           _divider(),
+          if (Platform.isIOS) ...[
+            ClickableItem(
+              onTap: () async {
+                floatingSnackBar("Downloading the latest IPA...", duration: 60);
+                final path = await downloadLatestIpa();
+                floatingSnackBar(
+                  path == null
+                      ? "Couldn't find an IPA to download"
+                      : "Saved to Files › ${path.split('/').last}",
+                  duration: 6,
+                );
+              },
+              label: "Download latest IPA",
+              description: "Save the newest iOS build to Files",
+              suffixIcon: Icon(Icons.ios_share_rounded, size: 20, color: appTheme.textSubColor),
+            ),
+            _divider(),
+          ],
           ClickableItem(
             onTap: () => launchUrl(
               Uri.parse("https://github.com/sofikuw/anImestream/issues"),

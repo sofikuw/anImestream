@@ -9,6 +9,7 @@ import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:package_info_plus/package_info_plus.dart';
+import 'package:path_provider/path_provider.dart';
 
 /// The tag and channel are baked into the APK by the Android workflow. They let
 /// a beta install recognise the exact release it came from, even when several
@@ -163,6 +164,71 @@ Future<UpdateCheckResult?> checkForUpdates() async {
     Logs.app.log('<UPDATE-CHECK> Update check failed. \n$err');
     return null;
   }
+}
+
+/// Download the newest iOS build into the app's Documents directory.
+///
+/// iOS has no in-app installer, so this is the whole update path: the IPA
+/// lands where Files can see it (UIFileSharingEnabled is on) and the user
+/// installs it with whatever signing tool they already use.
+Future<String?> downloadLatestIpa() async {
+  if (!Platform.isIOS) return null;
+
+  try {
+    final releasesUrl = 'https://api.github.com/repos/sofikuw/anImestream/releases?per_page=100';
+    final packageInfo = await PackageInfo.fromPlatform();
+    final rawReleases = json.decode(await fetch(releasesUrl)) as List<dynamic>;
+    final candidates = <_ReleaseInfo>[];
+
+    for (final raw in rawReleases) {
+      if (raw is! Map) continue;
+      final release = Map<String, dynamic>.from(raw);
+      if (release['draft'] == true) continue;
+      if (!_isSameBranchIpaTag(release['tag_name'] as String? ?? '', packageInfo.packageName)) continue;
+      if (_ipaAsset(release['assets'] as List<dynamic>? ?? const []) == null) continue;
+      final parsed = _parseRelease(release);
+      if (parsed != null) candidates.add(parsed);
+    }
+
+    if (candidates.isEmpty) return null;
+    candidates.sort((a, b) => _compareReleases(b, a));
+    final latest = candidates.first;
+    final asset = _ipaAsset(latest.raw['assets'] as List<dynamic>? ?? const [])!;
+    final url = asset['browser_download_url'] as String? ?? '';
+    if (url.isEmpty) return null;
+
+    final directory = await getApplicationDocumentsDirectory();
+    final file = File('${directory.path}/${asset['name'] ?? 'Divergent.ipa'}');
+    final client = HttpClient();
+    try {
+      final response = await (await client.getUrl(Uri.parse(url))).close();
+      if (response.statusCode != HttpStatus.ok) {
+        Logs.app.log('<IPA-DOWNLOAD> HTTP ${response.statusCode} for ${latest.tag}');
+        return null;
+      }
+      await response.pipe(file.openWrite());
+    } finally {
+      client.close();
+    }
+    Logs.app.log('<IPA-DOWNLOAD> Saved ${latest.tag} to ${file.path}');
+    return file.path;
+  } catch (err) {
+    Logs.app.log('<IPA-DOWNLOAD> Failed: $err');
+    return null;
+  }
+}
+
+bool _isSameBranchIpaTag(String tag, String packageName) {
+  return packageName.contains('divergent') ? tag.startsWith('divergent-ios-') : tag.startsWith('ios-');
+}
+
+Map<String, dynamic>? _ipaAsset(List<dynamic> assets) {
+  for (final asset in assets) {
+    if (_assetName(asset).toLowerCase().endsWith('.ipa')) {
+      return Map<String, dynamic>.from(asset as Map);
+    }
+  }
+  return null;
 }
 
 bool canReceivePreReleaseUpdates() {
