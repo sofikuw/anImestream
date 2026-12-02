@@ -33,11 +33,6 @@ import AVFoundation
           UIApplication.shared.setAlternateIconName(name) { error in
             DispatchQueue.main.async { result(error == nil) }
           }
-        case "moveToBackground":
-          DispatchQueue.main.async {
-            UIApplication.shared.perform(NSSelectorFromString("suspend"))
-            result(nil)
-          }
         default:
           result(FlutterMethodNotImplemented)
         }
