@@ -76,6 +76,33 @@
                 <data android:scheme="content" />
             </intent-filter>
         </activity>
+        <!-- Two launcher entries so the user can pick the icon. MainActivity is
+             no longer the launcher itself; each alias points at it and owns one
+             icon. MainActivity.setAppIcon() toggles which alias is enabled. -->
+        <activity-alias
+            android:name="${applicationId}.MainActivityMint"
+            android:targetActivity=".MainActivity"
+            android:exported="true"
+            android:enabled="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <activity-alias
+            android:name="${applicationId}.MainActivityLight"
+            android:targetActivity=".MainActivity"
+            android:exported="true"
+            android:enabled="false"
+            android:icon="@mipmap/ic_launcher_light"
+            android:roundIcon="@mipmap/ic_launcher_light">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
         <service
             android:name=".DownloadService"
             android:exported="false"

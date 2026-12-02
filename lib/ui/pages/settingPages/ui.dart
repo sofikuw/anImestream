@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:animestream/core/app/runtimeDatas.dart';
+import 'package:animestream/core/app/appIcon.dart';
 import 'package:animestream/core/data/settings.dart';
 import 'package:animestream/core/data/theme.dart';
 import 'package:animestream/core/data/types.dart';
@@ -108,6 +109,7 @@ class _ThemeSettingState extends State<ThemeSetting> {
                                     .applyTheme(darkMode ? t.theme : t.lightVariant);
                               }),
                           _themes(),
+                          if (Platform.isAndroid || Platform.isIOS) _appIcons(),
                           Container(
                             padding: EdgeInsets.only(left: 20, right: 20, top: 10, bottom: 10),
                             child: Row(
@@ -271,6 +273,65 @@ class _ThemeSettingState extends State<ThemeSetting> {
                 value: variable,
               ),
             ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _appIcons() {
+    final selected = AppIcon.current;
+    return ClickableItem(
+      label: "App Icon",
+      description: selected == AppIcon.light ? "Light" : "Mint",
+      suffixIcon: Icon(
+        Icons.keyboard_arrow_down_rounded,
+        color: appTheme.textMainColor,
+      ),
+      onTap: () {
+        showPopup(
+          context: context,
+          isScrollControlledSheet: true,
+          showSheetHandle: true,
+          builder: (sheetContext) => Container(
+            width: Platform.isWindows ? MediaQuery.sizeOf(context).width / 3 : null,
+            padding: EdgeInsets.only(top: 12, left: 20, right: 20, bottom: 12),
+            margin: EdgeInsets.only(bottom: MediaQuery.of(context).padding.bottom),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(left: 10, bottom: 12),
+                  child: Text("Select App Icon", style: textStyle().copyWith(fontSize: 23)),
+                ),
+                _iconOption(sheetContext, AppIcon.mint, "Mint", 'lib/assets/icons/app_icon_mint.png'),
+                _iconOption(sheetContext, AppIcon.light, "Light", 'lib/assets/icons/app_icon_light.png'),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _iconOption(BuildContext sheetContext, String id, String name, String asset) {
+    final selected = AppIcon.current == id;
+    return InkWell(
+      borderRadius: BorderRadius.circular(16),
+      onTap: () async {
+        await AppIcon.set(id);
+        if (mounted) setState(() {});
+        if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+      },
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        child: Row(
+          children: [
+            ClipOval(child: Image.asset(asset, width: 48, height: 48)),
+            SizedBox(width: 16),
+            Expanded(child: Text(name, style: textStyle())),
+            if (selected) Icon(Icons.check_rounded, color: appTheme.accentColor),
           ],
         ),
       ),

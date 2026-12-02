@@ -17,6 +17,8 @@ import android.os.Bundle
 import android.content.Intent
 import android.net.Uri
 import android.content.ContentResolver
+import android.content.ComponentName
+import android.content.pm.PackageManager
 import android.provider.MediaStore
 import androidx.annotation.NonNull
 
@@ -85,6 +87,10 @@ class MainActivity: FlutterActivity() {
                             // PiP unavailable on this device
                         }
                     }
+                    result.success(null)
+                }
+                "setAppIcon" -> {
+                    setAppIcon(call.argument<Boolean>("light") ?: false)
                     result.success(null)
                 }
                 else -> result.notImplemented()
@@ -187,6 +193,24 @@ class MainActivity: FlutterActivity() {
             builder.setAutoEnterEnabled(autoPip)
         }
         return builder.build()
+    }
+
+    private fun setAppIcon(light: Boolean) {
+        val mint = ComponentName(packageName, "$packageName.MainActivityMint")
+        val lightAlias = ComponentName(packageName, "$packageName.MainActivityLight")
+        val manager = packageManager
+        // Enable the chosen alias before disabling the other one, so a launcher
+        // refreshing mid-swap never sees both launcher entries gone.
+        manager.setComponentEnabledSetting(
+            if (light) lightAlias else mint,
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+            PackageManager.DONT_KILL_APP,
+        )
+        manager.setComponentEnabledSetting(
+            if (light) mint else lightAlias,
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            PackageManager.DONT_KILL_APP,
+        )
     }
 
     private fun updatePipParams() {

@@ -122,6 +122,8 @@ flutter:
     - lib/assets/images/ghost.png
     - lib/assets/icons/logo_foreground.png
     - lib/assets/icons/logo_monochrome.png
+    - lib/assets/icons/app_icon_mint.png
+    - lib/assets/icons/app_icon_light.png
     - lib/assets/images/chisato.jpeg
     - lib/assets/images/mitsuha.jpg
     - lib/assets/images/profile_banner.jpg

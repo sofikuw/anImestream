@@ -98,7 +98,7 @@ class PlayerLoadingWidget extends StatelessWidget {
               height: 200,
               width: 200,
               child: Image.asset(
-                "lib/assets/icons/logo_foreground.png",
+                "lib/assets/icons/app_icon_mint.png",
                 opacity: AlwaysStoppedAnimation(0.6),
               )),
           Text(

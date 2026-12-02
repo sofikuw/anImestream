@@ -122,13 +122,13 @@ class _AppInfoSettingState extends State<AppInfoSetting> {
                           .createShader(bounds),
                       blendMode: BlendMode.srcIn,
                       child: Image.asset(
-                        'lib/assets/icons/logo_foreground.png',
+                        'lib/assets/icons/logo_monochrome.png',
                         height: 110,
                         width: 110,
                       ),
                     )
                   : Image.asset(
-                      'lib/assets/icons/logo_foreground.png',
+                      'lib/assets/icons/app_icon_mint.png',
                       height: 110,
                       width: 110,
                     ),

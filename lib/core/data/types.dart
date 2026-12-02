@@ -104,6 +104,10 @@ class SettingsModal {
   /// Write the subtitle track to video file (only works when using remuxer)
   final bool? writeSubtitleTrackToVideo;
 
+  /// Launcher icon: `mint` (default) or `light`. Applied by
+  /// [AppIcon.set], which persists it here.
+  final String? appIcon;
+
   SettingsModal({
     this.megaSkipDuration,
     this.skipDuration,
@@ -135,6 +139,7 @@ class SettingsModal {
     this.useMkvRemuxer,
     this.enableDiscordRichPresence,
     this.writeSubtitleTrackToVideo,
+    this.appIcon,
   });
 
   factory SettingsModal.fromMap(Map<dynamic, dynamic> map) {
@@ -173,6 +178,7 @@ class SettingsModal {
       useMkvRemuxer: map['useMkvRemuxer'] ?? true,
       enableDiscordRichPresence: map['enableDiscordRichPresence'] ?? false,
       writeSubtitleTrackToVideo: map['writeSubtitleTrackToVideo'] ?? false,
+      appIcon: map['appIcon'] ?? 'mint',
     );
   }
 
@@ -208,6 +214,7 @@ class SettingsModal {
       'useMkvRemuxer': useMkvRemuxer,
       'enableDiscordRichPresence': enableDiscordRichPresence,
       'writeSubtitleTrackToVideo': writeSubtitleTrackToVideo,
+      'appIcon': appIcon,
     };
   }
 }
