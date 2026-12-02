@@ -13,7 +13,7 @@ A fast, native client for streaming anime and reading manga, built with Flutter.
 [![iOS](https://img.shields.io/badge/iOS-15%2B%20beta-000000?logo=apple&logoColor=white)](#platform-support)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/sofikuw/anImestream?include_prereleases&label=release)](https://github.com/sofikuw/anImestream/releases)
-[![Divergence](https://img.shields.io/badge/divergence-1.048231%25-8E44AD)](scripts/divergence.sh)
+[![Divergence](https://img.shields.io/badge/divergence-1.048617%25-8E44AD)](scripts/divergence.sh)
 
 [Download](#installation) · [Features](#features) · [Platforms](#platform-support) · [Extensions](#extensions) · [Build](#building)
 
