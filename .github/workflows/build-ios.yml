@@ -223,7 +223,7 @@ jobs:
           # back so the release title still has the #build form.
           BUILD="${BUILD:-$(printf '%s' "$TAG" | sed -n 's/.*\.\([0-9][0-9]*\)$/\1/p')}"
           BUILD="${BUILD:-$(printf '%03d' "${GITHUB_RUN_NUMBER:-0}")}"
-          RELEASE_TITLE="${DISPLAY_NAME} ${VERSION} · ${CHANNEL} #${BUILD} (iOS)"
+          RELEASE_TITLE="${DISPLAY_NAME} ${VERSION} · ${CHANNEL} (iOS)"
 
           # Pushed tags take their prerelease-ness from the version the pusher
           # wrote. Manual runs take it from the channel that was picked.
@@ -378,7 +378,7 @@ jobs:
                   key = 'Changed'
               sections[key].append(subject)
 
-          header = f"**{os.environ['DISPLAY_NAME']} {os.environ['VERSION']} · {os.environ['CHANNEL']} #{os.environ['BUILD']} (iOS)**"
+          header = f"**{os.environ['DISPLAY_NAME']} {os.environ['VERSION']} · {os.environ['CHANNEL']} (iOS)**"
           out = [header, '',
                  f"Divergence meter: `{os.environ['DIVERGENCE']}%` — the worldline this build sits on, "
                  "measured as the lines moved since the upstream fork point.",

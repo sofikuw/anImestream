@@ -306,7 +306,7 @@ jobs:
 
           SLUG=""
           [ "$CHANNEL" = "stable" ] || SLUG="-${CHANNEL}"
-          RELEASE_TITLE="${DISPLAY_NAME} ${VERSION} · ${CHANNEL} #${BUILD}"
+          RELEASE_TITLE="${DISPLAY_NAME} ${VERSION} · ${CHANNEL}"
 
           {
             echo "version=$VERSION"
@@ -504,7 +504,7 @@ jobs:
                   key = 'Changed'
               sections[key].append(subject)
 
-          header = f"**{os.environ['DISPLAY_NAME']} {os.environ['VERSION']} · {os.environ['CHANNEL']} #{os.environ['BUILD']}**"
+          header = f"**{os.environ['DISPLAY_NAME']} {os.environ['VERSION']} · {os.environ['CHANNEL']}**"
           out = [
               header,
               '',
