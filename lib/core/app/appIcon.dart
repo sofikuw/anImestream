@@ -19,14 +19,20 @@ class AppIcon {
 
   static String get current => currentUserSettings?.appIcon ?? mint;
 
-  static Future<void> set(String icon) async {
-    if (Platform.isAndroid) {
-      await _channel.invokeMethod('setAppIcon', {'light': icon == light});
-    } else if (Platform.isIOS) {
-      await _channel.invokeMethod('setAppIcon', {'name': icon == light ? 'AppIconLight' : null});
-    } else {
-      return;
+  static Future<bool> set(String icon) async {
+    try {
+      if (Platform.isAndroid) {
+        await _channel.invokeMethod('setAppIcon', {'light': icon == light});
+      } else if (Platform.isIOS) {
+        final ok = await _channel.invokeMethod<bool>('setAppIcon', {'name': icon == light ? 'AppIconLight' : null});
+        if (ok == false) return false;
+      } else {
+        return false;
+      }
+      await Settings().writeSettings(SettingsModal(appIcon: icon));
+      return true;
+    } catch (_) {
+      return false;
     }
-    await Settings().writeSettings(SettingsModal(appIcon: icon));
   }
 }

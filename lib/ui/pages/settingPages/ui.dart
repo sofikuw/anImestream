@@ -320,9 +320,10 @@ class _ThemeSettingState extends State<ThemeSetting> {
     return InkWell(
       borderRadius: BorderRadius.circular(16),
       onTap: () async {
-        await AppIcon.set(id);
+        final ok = await AppIcon.set(id);
         if (mounted) setState(() {});
         if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+        if (!ok && mounted) floatingSnackBar("Couldn't change the app icon");
       },
       child: Padding(
         padding: EdgeInsets.symmetric(horizontal: 10, vertical: 8),
