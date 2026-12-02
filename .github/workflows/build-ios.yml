@@ -51,6 +51,7 @@ on:
     tags:
       - 'v*'
       - 'divergent-v*'
+      - 'divergent-ios-v*'
 
 env:
   FLUTTER_VERSION: '3.47.1'

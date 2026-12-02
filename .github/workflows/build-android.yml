@@ -69,8 +69,9 @@ on:
         type: boolean
         default: false
   push:
-    # Disjoint from build-ios.yml's 'v*' and 'divergent-v*' on purpose: a pushed
-    # tag selects one platform's workflow, never both.
+    # Disjoint from build-ios.yml's 'v*', 'divergent-v*' and
+    # 'divergent-ios-v*' on purpose: a pushed tag selects one platform's
+    # workflow, never both.
     tags:
       - 'android-v*'
       - 'divergent-android-v*'
