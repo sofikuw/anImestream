@@ -6,7 +6,8 @@ import 'package:animestream/core/database/types.dart';
 enum Databases {
   anilist,
   mal,
-  simkl;
+  simkl,
+  kitsu;
 }
 
 class DatabaseFromString {
@@ -18,6 +19,8 @@ class DatabaseFromString {
         return Databases.simkl;
       case "mal":
         return Databases.mal;
+      case "kitsu":
+        return Databases.kitsu;
       default:
         return Databases.anilist;
     }

@@ -1,17 +1,89 @@
+import 'package:animestream/core/database/database.dart';
 import 'package:animestream/core/database/types.dart';
 
-/// Kitsu-specific database types
-class KitsuDatabaseTypes {
-  /// Kitsu anime ID offset for fallback id encoding
-  static const int kitsuAnimeIdOffset = 1_000_000_000;
+/// Kitsu-specific types
+class KitsuSearchResult extends DatabaseSearchResult {
+  final int id;
+  final String cover;
+  final Map<String, String?> title;
+  final int? totalEpisodes;
 
-  /// Decode a negative fallback id to Kitsu ID
-  static int decodeKitsuId(int fallbackId) {
-    return fallbackId + kitsuAnimeIdOffset;
-  }
-
-  /// Encode a Kitsu ID to fallback id
-  static int encodeKitsuId(int kitsuId) {
-    return -kitsuId + kitsuAnimeIdOffset;
-  }
+  KitsuSearchResult({
+    required this.cover,
+    required this.id,
+    required this.title,
+    this.totalEpisodes,
+  });
 }
+
+class KitsuInfo extends DatabaseInfo {
+  final Map<String, String?> title;
+  final Map<String, String?> aired;
+  final String type;
+  final String duration;
+  final String cover;
+  final double? rating;
+  final List<dynamic> genres;
+  final List<DatabaseRelatedRecommendation> recommended;
+  final String? banner;
+  final String? status;
+  final List<DatabaseRelatedRecommendation> related;
+  final List<Map<String, dynamic>> characters;
+  final List<String?> studios;
+  final List<Object?> synonyms;
+  final String? synopsis;
+  final List<String>? tags;
+  final List<AlternateDatabaseId> alternateDatabases;
+  final String? mediaListStatus;
+  final int? listId;
+
+  KitsuInfo({
+    required this.title,
+    required this.aired,
+    required this.type,
+    required this.duration,
+    required this.cover,
+    this.rating,
+    this.genres = const [],
+    this.recommended = const [],
+    this.banner,
+    this.status,
+    this.related = const [],
+    this.characters = const [],
+    this.studios = const [],
+    this.synonyms = const [],
+    this.synopsis,
+    this.tags,
+    this.alternateDatabases = const [],
+    this.mediaListStatus,
+    this.listId,
+  });
+
+  @override
+  int? get episodes => null;
+}
+
+class KitsuMutationResult extends DatabaseMutationResult {
+  final bool success;
+  final dynamic data;
+  final String? error;
+
+  KitsuMutationResult({required this.success, this.data, this.error});
+}
+
+class KitsuWatchProgress extends DatabaseAnimeWatchProgress {
+  final int id;
+  final int? progress;
+  final int? totalEpisodes;
+  final String? status;
+
+  KitsuWatchProgress({
+    required this.id,
+    this.progress,
+    this.totalEpisodes,
+    this.status,
+  });
+}
+
+/// Kitsu anime ID offset for fallback id encoding
+const int kitsuAnimeIdOffset = 1_000_000_000;

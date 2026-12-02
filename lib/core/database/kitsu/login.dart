@@ -1,9 +1,7 @@
 import 'dart:convert';
 
-import 'package:animestream/core/app/env.dart';
 import 'package:animestream/core/commons/enums.dart';
 import 'package:animestream/core/data/secureStorage.dart';
-import 'package:animestream/core/database/kitsu/types.dart';
 import 'package:animestream/core/database/database.dart';
 import 'package:animestream/core/network/network.dart';
 
@@ -12,50 +10,33 @@ class KitsuLogin extends DatabaseLogin {
 
   @override
   Future<bool> initiateLogin() async {
-    // Kitsu.app uses OAuth2 password grant type
-    // No client_id/client_secret required per their API docs
-    final username = await getSecureVal(SecureStorageKey.kitsuUsername);
-    final password = await getSecureVal(SecureStorageKey.kitsuPassword);
+    final username = await getSecureVal(SecureStorageKey.kitsuUsername) ?? '';
+    final password = await getSecureVal(SecureStorageKey.kitsuPassword) ?? '';
 
-    if (username.isEmpty || password.isEmpty) {
-      return false;
-    }
-
-    final body = {
-      'query': '''
-        mutation {
-          authenticate(name: "$username", password: "$password") {
-            token
-          }
-        }
-      ''',
-    };
+    if (username.isEmpty || password.isEmpty) return false;
 
     final res = await post(
-      Uri.parse('https://kitsu.app/api/edge'),
-      body: jsonEncode(body),
+      Uri.parse('$_baseUrl/oauth/token'),
+      body: jsonEncode({
+        'grant_type': 'password',
+        'username': username,
+        'password': password,
+      }),
       headers: {
-        'Accept': 'application/vnd.api+json',
         'Content-Type': 'application/vnd.api+json',
+        'Accept': 'application/vnd.api+json',
       },
     );
 
     if (res.statusCode != 200) {
-      // Clear stale credentials
-      await SecureStorage().delete(key: SecureStorageKey.kitsuToken.value);
-      await SecureStorage().delete(key: SecureStorageKey.kitsuUsername.value);
-      await SecureStorage().delete(key: SecureStorageKey.kitsuPassword.value);
+      await _clear();
       return false;
     }
 
     final json = jsonDecode(res.body);
-    final data = json['data'];
-    final token = data?['authenticate']?['token'];
-
+    final token = json['access_token']?.toString() ?? '';
     if (token.isEmpty) {
-      await SecureStorage().delete(key: SecureStorageKey.kitsuToken.value);
-      await SecureStorage().delete(key: SecureStorageKey.kitsuUsername.value);
-      await SecureStorage().delete(key: SecureStorageKey.kitsuPassword.value);
+      await _clear();
       return false;
     }
 
@@ -67,13 +48,20 @@ class KitsuLogin extends DatabaseLogin {
 
   @override
   Future<void> removeToken() async {
-    await SecureStorage().delete(key: SecureStorageKey.kitsuToken.value);
-    await SecureStorage().delete(key: SecureStorageKey.kitsuUsername.value);
-    await SecureStorage().delete(key: SecureStorageKey.kitsuPassword.value);
+    await _clear();
   }
+
+  @override
+  Future<void> refreshToken() async {}
 
   Future<void> saveCredentials(String username, String password) async {
     await storeSecureVal(SecureStorageKey.kitsuUsername, username);
     await storeSecureVal(SecureStorageKey.kitsuPassword, password);
+  }
+
+  Future<void> _clear() async {
+    await storeSecureVal(SecureStorageKey.kitsuToken, null);
+    await storeSecureVal(SecureStorageKey.kitsuUsername, null);
+    await storeSecureVal(SecureStorageKey.kitsuPassword, null);
   }
 }
