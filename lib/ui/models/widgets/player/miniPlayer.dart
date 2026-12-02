@@ -446,6 +446,15 @@ class _MiniPlayerWindowState extends State<MiniPlayerWindow> {
                 fit: StackFit.expand,
                 children: [
                   GestureDetector(onTap: _onVideoTap, child: controller.getMiniWidget()),
+                  // On iOS the video is a platform view and eats taps before
+                  // they reach the GestureDetector above. An opaque Flutter
+                  // layer on top receives them for every platform.
+                  Positioned.fill(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _onVideoTap,
+                    ),
+                  ),
                   if (showSubs)
                     Positioned.fill(
                       child: IgnorePointer(

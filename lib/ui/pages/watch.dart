@@ -44,6 +44,7 @@ class Watch extends StatefulWidget {
 class _WatchState extends State<Watch> with WidgetsBindingObserver, RouteAware {
   late VideoController controller;
   bool _wasPlayingBeforeBackground = false;
+  Function(BetterPlayerEvent)? _pipEventListener;
 
   @override
   void initState() {
@@ -57,6 +58,9 @@ class _WatchState extends State<Watch> with WidgetsBindingObserver, RouteAware {
       // rebuilding the stream and restarting playback.
       if (PlayerSession.instance.initialised && PlayerSession.instance.controller == controller) {
         _markPlayerReady();
+        // This Watch state is new even though the controller is not: the PiP
+        // listener belonged to the popped route, so it has to be re-armed.
+        _listenForPipStop();
       } else {
         _initialize();
       }
@@ -194,29 +198,36 @@ class _WatchState extends State<Watch> with WidgetsBindingObserver, RouteAware {
 
     if (mounted) context.read<PlayerProvider>().toggleSubs(action: dataProvider.state.currentStream.subtitle != null);
 
-    if (Platform.isAndroid || Platform.isIOS) {
-      try {
-        (controller as BetterPlayerWrapper).controller.addEventsListener((ev) {
-          if (ev.betterPlayerEventType == BetterPlayerEventType.pipStop) {
-            Future.delayed(Duration(milliseconds: 250), () {
-              if (mounted) {
-                context.read<PlayerProvider>().resetPipState();
-                context.read<PlayerProvider>().toggleControlsVisibility(action: true);
-                setWatchMode();
-                context.read<PlayerProvider>().handleWakelock();
-              }
-            });
-          }
-        });
-      } catch (e) {
-        Logs.player.log("PiP listener couldnt be added: ${e.toString()}");
-      }
-    }
+    _listenForPipStop();
 
     // Desktop uses the local Discord IPC client; Android and iOS use the
     // gateway when a token is saved. Both are no-ops when presence is off.
     await dataProvider.startRPC();
     await dataProvider.updatePresence();
+  }
+
+  /// (Re)arms the PiP-stop handler on the live controller. Called by
+  /// `_initialize` and by the restore path, because a Watch route that reuses
+  /// the session controller is a new State with no listener of its own.
+  void _listenForPipStop() {
+    final wrapper = controller is BetterPlayerWrapper ? controller as BetterPlayerWrapper : null;
+    if (wrapper == null) return;
+    try {
+      if (_pipEventListener != null) wrapper.controller.removeEventsListener(_pipEventListener!);
+      _pipEventListener = (ev) {
+        if (ev.betterPlayerEventType != BetterPlayerEventType.pipStop) return;
+        Future.delayed(const Duration(milliseconds: 250), () {
+          if (!mounted) return;
+          context.read<PlayerProvider>().resetPipState();
+          context.read<PlayerProvider>().toggleControlsVisibility(action: true);
+          setWatchMode();
+          context.read<PlayerProvider>().handleWakelock();
+        });
+      };
+      wrapper.controller.addEventsListener(_pipEventListener!);
+    } catch (e) {
+      Logs.player.log("PiP listener couldnt be added: ${e.toString()}");
+    }
   }
 
   void _markPlayerReady() {
@@ -921,6 +932,10 @@ class _WatchState extends State<Watch> with WidgetsBindingObserver, RouteAware {
     }
 
     controller.removeListener(_listener);
+    if (_pipEventListener != null && controller is BetterPlayerWrapper) {
+      (controller as BetterPlayerWrapper).controller.removeEventsListener(_pipEventListener!);
+      _pipEventListener = null;
+    }
     // Leaving the page minimises; only the session's close() ends playback and
     // tears down the platform controller.
     if (PlayerSession.instance.controller != controller) controller.dispose();
