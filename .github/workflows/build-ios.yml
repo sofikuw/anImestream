@@ -67,6 +67,7 @@ jobs:
       build: ${{ steps.version.outputs.build }}
       channel: ${{ steps.version.outputs.channel }}
       tag: ${{ steps.version.outputs.tag }}
+      sha: ${{ steps.version.outputs.sha }}
       release_title: ${{ steps.version.outputs.release_title }}
       prerelease: ${{ steps.version.outputs.prerelease }}
       ipa_name: ${{ steps.version.outputs.ipa_name }}
@@ -246,6 +247,7 @@ jobs:
             echo "build=$BUILD"
             echo "channel=$CHANNEL"
             echo "tag=$TAG"
+            echo "sha=$(git rev-parse HEAD)"
             echo "release_title=$RELEASE_TITLE"
             echo "prerelease=$PRERELEASE"
             echo "ipa_name=$IPA_NAME"
@@ -308,7 +310,10 @@ jobs:
       - name: Checkout the built commit
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.sha }}
+          # The SHA the IPA was built from, not the workflow's ref: a branch can
+          # move while the build runs, and the tag must land on the code that
+          # was actually compiled.
+          ref: ${{ needs.build-ios.outputs.sha }}
           fetch-depth: 0
 
       - name: Download IPA artifact
