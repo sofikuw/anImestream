@@ -17,6 +17,12 @@ import 'package:path_provider/path_provider.dart';
 const String _buildTag = String.fromEnvironment('BUILD_TAG');
 const String _buildChannel = String.fromEnvironment('APP_CHANNEL');
 
+/// Per-version+channel build serial (CI run number), baked in at build time.
+/// Empty on builds made before this existed. Lets a same-version, same-tag
+/// pre-release still show up as an update when a new snapshot is published
+/// under a rolling tag, without changing the version number or tag.
+const String _buildSerial = String.fromEnvironment('BUILD_SERIAL');
+
 class UpdateCheckResult {
   /// A short label for the latest release, e.g. `v1.0.7-beta.2ef57230`.
   final String latestVersion;
@@ -65,6 +71,7 @@ class _ReleaseInfo {
   final String stage;
   final bool preRelease;
   final DateTime publishedAt;
+  final int? serial;
   final Map<String, dynamic> raw;
 
   _ReleaseInfo({
@@ -73,6 +80,7 @@ class _ReleaseInfo {
     required this.stage,
     required this.preRelease,
     required this.publishedAt,
+    this.serial,
     required this.raw,
   });
 
@@ -253,12 +261,18 @@ _ReleaseInfo? _parseRelease(Map<String, dynamic> release) {
       ) ??
       DateTime.fromMillisecondsSinceEpoch(0);
 
+  final body = release['body']?.toString() ?? '';
+  final serialMatch = RegExp(r'<!--\s*serial:\s*(\d+)\s*-->').firstMatch(body);
+  final tagSerial = RegExp(r'\.(\d+)$').firstMatch(tag);
+  final serial = int.tryParse(serialMatch?.group(1) ?? tagSerial?.group(1) ?? '');
+
   return _ReleaseInfo(
     tag: tag,
     version: version,
     stage: stage,
     preRelease: release['prerelease'] == true || stage != 'stable',
     publishedAt: published,
+    serial: serial,
     raw: release,
   );
 }
@@ -319,8 +333,9 @@ int _compareReleases(_ReleaseInfo a, _ReleaseInfo b) {
 }
 
 bool _isAnUpgrade(_ReleaseInfo latest, String currentVersion) {
-  if (_buildTag.isNotEmpty && latest.tag == _buildTag) return false;
-
+  // No `latest.tag == _buildTag` short-circuit: with a rolling tag the name
+  // never changes, so a same-tag pre-release must still be compared as a
+  // snapshot. Same-tag non-pre-release stables fall through to serial checks.
   final currentCore = _parseCore(currentVersion);
   if (currentCore == null) return false;
 
@@ -351,7 +366,12 @@ bool _isAnUpgrade(_ReleaseInfo latest, String currentVersion) {
   final currentWeight = _stageWeight(currentStage);
   if (latestWeight != currentWeight) return latestWeight > currentWeight;
 
-  // Same channel and version: a different build tag is a newer snapshot.
+  // Same channel and version: a newer snapshot under a rolling tag. Compare
+  // build serials when both sides know theirs; otherwise allow the update so
+  // a same-tag rebuild can be installed. We never claim up-to-date when we
+  // cannot prove otherwise.
+  final currentSerial = int.tryParse(_buildSerial);
+  if (latest.serial != null && currentSerial != null) return latest.serial! > currentSerial;
   return true;
 }
 

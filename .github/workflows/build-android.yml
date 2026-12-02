@@ -378,7 +378,8 @@ jobs:
             --dart-define-from-file="$RUNNER_TEMP/animestream-dart-defines.json" \
             --dart-define=BUILD_TAG=${{ steps.version.outputs.tag }} \
             --dart-define=APP_CHANNEL=${{ steps.version.outputs.channel }} \
-            --build-number=${{ steps.version.outputs.build_number }} \
+            --dart-define=BUILD_SERIAL=${{ steps.version.outputs.build }} \
+            --build-number=${{ steps.version.outputs.build }} \
             --build-name=${{ steps.version.outputs.version }}
 
       - name: Build split APKs
@@ -389,7 +390,8 @@ jobs:
             --dart-define-from-file="$RUNNER_TEMP/animestream-dart-defines.json" \
             --dart-define=BUILD_TAG=${{ steps.version.outputs.tag }} \
             --dart-define=APP_CHANNEL=${{ steps.version.outputs.channel }} \
-            --build-number=${{ steps.version.outputs.build_number }} \
+            --dart-define=BUILD_SERIAL=${{ steps.version.outputs.build }} \
+            --build-number=${{ steps.version.outputs.build }} \
             --build-name=${{ steps.version.outputs.version }}
 
       - name: Collect release files
@@ -512,6 +514,8 @@ jobs:
               "measured as the lines moved since the upstream fork point.",
               '',
               "Split APKs: install the one that matches your phone's CPU.",
+              '',
+              f"<!-- serial: {os.environ.get('BUILD', '0')} -->",
           ]
           for name in ('Added', 'Changed', 'Fixed', 'Removed', 'Other'):
               if sections[name]:
