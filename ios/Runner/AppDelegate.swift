@@ -35,7 +35,7 @@ import AVFoundation
           }
         case "moveToBackground":
           DispatchQueue.main.async {
-            UIApplication.shared.perform(Selector(("suspend")))
+            UIApplication.shared.perform(NSSelectorFromString("suspend"))
             result(nil)
           }
         default:
