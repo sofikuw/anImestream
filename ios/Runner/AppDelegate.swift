@@ -17,24 +17,29 @@ import AVFoundation
     GeneratedPluginRegistrant.register(with: self)
 
     if let controller = window?.rootViewController as? FlutterViewController {
-      let icons = FlutterMethodChannel(
+      let utils = FlutterMethodChannel(
         name: "animestream.app/utils",
         binaryMessenger: controller.binaryMessenger
       )
-      icons.setMethodCallHandler { call, result in
-        guard call.method == "setAppIcon" else {
+      utils.setMethodCallHandler { call, result in
+        switch call.method {
+        case "setAppIcon":
+          guard UIApplication.shared.supportsAlternateIcons else {
+            result(false)
+            return
+          }
+          let arguments = call.arguments as? [String: Any]
+          let name = arguments?["name"] as? String
+          UIApplication.shared.setAlternateIconName(name) { error in
+            DispatchQueue.main.async { result(error == nil) }
+          }
+        case "moveToBackground":
+          DispatchQueue.main.async {
+            UIApplication.shared.perform(Selector(("suspend")))
+            result(nil)
+          }
+        default:
           result(FlutterMethodNotImplemented)
-          return
-        }
-        guard UIApplication.shared.supportsAlternateIcons else {
-          result(false)
-          return
-        }
-        // nil is the primary icon; AppIconLight is the alternate asset set.
-        let arguments = call.arguments as? [String: Any]
-        let name = arguments?["name"] as? String
-        UIApplication.shared.setAlternateIconName(name) { error in
-          DispatchQueue.main.async { result(error == nil) }
         }
       }
     }

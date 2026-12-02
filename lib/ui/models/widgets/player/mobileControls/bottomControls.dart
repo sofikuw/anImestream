@@ -4,8 +4,11 @@ import 'package:animestream/ui/models/providers/playerDataProvider.dart';
 import 'package:animestream/ui/models/providers/playerProvider.dart';
 import 'package:animestream/ui/pages/settingPages/common.dart';
 import 'package:animestream/ui/pages/settingPages/subtitle.dart';
+import 'dart:io';
+
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 class BottomControls extends StatelessWidget {
@@ -331,7 +334,14 @@ class BottomControls extends StatelessWidget {
                     ),
                     IconButton(
                       onPressed: () async {
-                        await playerProvider.setPip(!playerProvider.state.pip);
+                        final entering = !playerProvider.state.pip;
+                        await playerProvider.setPip(entering);
+                        if (entering && Platform.isIOS) {
+                          try {
+                            await const MethodChannel('animestream.app/utils')
+                                .invokeMethod('moveToBackground');
+                          } catch (_) {}
+                        }
                       },
                       icon: Icon(Icons.picture_in_picture_alt_rounded),
                       tooltip: "Picture in Picture",
