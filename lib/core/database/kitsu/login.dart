@@ -11,9 +11,15 @@ class KitsuException implements Exception {
   final String message;
   final int statusCode;
 
-  KitsuException(this.message, this.statusCode);
+  /// The OAuth error code from the server, e.g. `invalid_grant`.
+  final String? code;
+
+  KitsuException(this.message, this.statusCode, [this.code]);
 
   bool get isUnauthorized => statusCode == 401;
+
+  /// The server understood the request and refused the email/slug + password.
+  bool get isInvalidGrant => code == 'invalid_grant';
 
   @override
   String toString() {
@@ -39,14 +45,14 @@ class KitsuLogin extends DatabaseLogin {
 
   @override
   Future<bool> initiateLogin() async {
-    final username = await getSecureVal(SecureStorageKey.kitsuUsername) ?? '';
+    final username = (await getSecureVal(SecureStorageKey.kitsuUsername) ?? '').trim();
     final password = await getSecureVal(SecureStorageKey.kitsuPassword) ?? '';
 
     if (username.isEmpty || password.isEmpty) {
       throw KitsuException('Kitsu username or password is empty.', 0);
     }
 
-    final json = await _passwordGrant(username, password);
+    final json = await _login(username, password);
     await _storeTokens(json);
 
     // The library-entry endpoints are filtered by user id. Fetch it once here
@@ -98,16 +104,110 @@ class KitsuLogin extends DatabaseLogin {
 
     // A refresh can be refused when the app has no OAuth client registered.
     // The saved credentials still work, so spend them instead of logging out.
-    final username = await getSecureVal(SecureStorageKey.kitsuUsername) ?? '';
+    final username = (await getSecureVal(SecureStorageKey.kitsuUsername) ?? '').trim();
     final password = await getSecureVal(SecureStorageKey.kitsuPassword) ?? '';
     if (username.isEmpty || password.isEmpty) {
       throw KitsuException('Kitsu session expired. Login again.', 401);
     }
-    await _storeTokens(await _passwordGrant(username, password));
+    await _storeTokens(await _login(username, password));
+  }
+
+  /// Logs in by email or profile slug.
+  ///
+  /// Kitsu only accepts the email or the *slug* (`kitsu.io/users/<slug>`), but
+  /// the dialog asks for a username and people type their display name, which
+  /// Kitsu cannot look up. When the first attempt is refused, resolve the typed
+  /// name to slugs with the public user search and retry with those.
+  Future<Map<String, dynamic>> _login(String identifier, String password) async {
+    try {
+      return await _passwordGrant(identifier, password);
+    } on KitsuException catch (err) {
+      if (!err.isInvalidGrant) rethrow;
+    }
+
+    // An email never doubles as a slug, so there is nothing to resolve.
+    if (identifier.contains('@')) {
+      throw KitsuException(_rejectedMessage(identifier), 400, 'invalid_grant');
+    }
+
+    final candidates = await _aliasCandidates(identifier);
+    for (final candidate in candidates) {
+      try {
+        final json = await _passwordGrant(candidate, password);
+        // Keep the slug that worked so a later refresh can reuse it.
+        await storeSecureVal(SecureStorageKey.kitsuUsername, candidate);
+        return json;
+      } on KitsuException catch (err) {
+        if (!err.isInvalidGrant) rethrow;
+      }
+    }
+
+    throw KitsuException(
+      _rejectedMessage(identifier, candidates.isEmpty ? null : candidates.first),
+      400,
+      'invalid_grant',
+    );
+  }
+
+  /// Slugs worth retrying for [identifier]: the slug the public search finds
+  /// for that exact input, then the slugs of users whose display name matches
+  /// it exactly.
+  Future<List<String>> _aliasCandidates(String identifier) async {
+    final wanted = identifier.toLowerCase();
+    final candidates = <String>[];
+
+    for (final filter in const ['slug', 'name']) {
+      for (final row in await _searchUsers(filter, identifier)) {
+        final attrs = row['attributes'];
+        if (attrs is! Map) continue;
+        // Both filters also match prefixes, so keep only exact values.
+        if ((attrs[filter]?.toString() ?? '').toLowerCase() != wanted) continue;
+        final slug = attrs['slug']?.toString().trim() ?? '';
+        if (slug.isEmpty || slug == identifier || candidates.contains(slug)) {
+          continue;
+        }
+        candidates.add(slug);
+      }
+      if (candidates.length >= 3) break;
+    }
+    return candidates.take(3).toList();
+  }
+
+  Future<List<Map<String, dynamic>>> _searchUsers(String filter, String value) async {
+    try {
+      final res = await get(
+        Uri.parse('$baseUrl/users').replace(queryParameters: <String, String>{
+          'filter[$filter]': value,
+          'page[limit]': '10',
+        }),
+        headers: const <String, String>{'Accept': 'application/vnd.api+json'},
+      );
+      if (res.statusCode != 200) return const [];
+      final json = jsonDecode(res.body);
+      final rows = json is Map ? json['data'] : null;
+      if (rows is! List) return const [];
+      return rows
+          .whereType<Map>()
+          .map((row) => Map<String, dynamic>.from(row))
+          .toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static String _rejectedMessage(String identifier, [String? slug]) {
+    final found = slug == null
+        ? ''
+        : ' Kitsu has the profile "$slug" for that name, so the password is '
+            'what it rejected.';
+    return 'Kitsu rejected the login for "$identifier".$found Use the email '
+        'address on the account or its profile slug (the last part of '
+        'kitsu.io/users/...). Accounts created with Google or Facebook need a '
+        'Kitsu password set on the website before they can log in here.';
   }
 
   Future<void> saveCredentials(String username, String password) async {
-    await storeSecureVal(SecureStorageKey.kitsuUsername, username);
+    await storeSecureVal(SecureStorageKey.kitsuUsername, username.trim());
     await storeSecureVal(SecureStorageKey.kitsuPassword, password);
   }
 
@@ -130,7 +230,7 @@ class KitsuLogin extends DatabaseLogin {
     );
 
     if (res.statusCode != 200) {
-      throw KitsuException(_messageFrom(res.body), res.statusCode);
+      throw KitsuException(_messageFrom(res.body), res.statusCode, _errorCode(res.body));
     }
     final json = jsonDecode(res.body);
     if (json is! Map || (json['access_token']?.toString() ?? '').isEmpty) {
@@ -220,6 +320,17 @@ class KitsuLogin extends DatabaseLogin {
     } catch (_) {
       return false;
     }
+  }
+
+  /// The OAuth error code, e.g. `invalid_grant`, when the server sends one.
+  static String? _errorCode(String body) {
+    try {
+      final json = jsonDecode(body);
+      if (json is Map && json['error'] is String) {
+        return json['error'] as String;
+      }
+    } catch (_) {}
+    return null;
   }
 
   /// Kitsu answers OAuth failures with `{"error":"invalid_grant"}` or with a
