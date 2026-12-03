@@ -30,7 +30,6 @@ class _BuiltInProvidersPageState extends State<BuiltInProvidersPage> {
     'anilist',
     'mal',
     'kitsu',
-    'simkl',
   ];
 
   @override
@@ -193,7 +192,7 @@ class _BuiltInProvidersPageState extends State<BuiltInProvidersPage> {
                     _note(
                       "These sources supply search, Discover and details. If "
                       "the active source is unavailable, the app switches to "
-                      "the next enabled one: MyAnimeList, Kitsu, then Simkl. "
+                      "the next enabled one: MyAnimeList, then Kitsu. "
                       "Turn one off to stop using it.",
                     ),
                     for (final name in _metadataProviders)
@@ -268,8 +267,6 @@ class _BuiltInProvidersPageState extends State<BuiltInProvidersPage> {
         return 'MyAnimeList';
       case 'kitsu':
         return 'Kitsu';
-      case 'simkl':
-        return 'Simkl';
       default:
         return id;
     }
@@ -283,8 +280,6 @@ class _BuiltInProvidersPageState extends State<BuiltInProvidersPage> {
         return 'Search, Discover and details for anime and manga';
       case 'kitsu':
         return 'Search, Discover and details; also fills gaps in MAL';
-      case 'simkl':
-        return 'Search and details only; no Discover rails';
       default:
         return '';
     }

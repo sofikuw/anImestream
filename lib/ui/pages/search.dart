@@ -19,7 +19,7 @@ import 'package:flutter/material.dart';
 ///
 /// The two live in different pipelines and there is no shared result type:
 /// anime comes from `DatabaseHandler().search()` returning
-/// `DatabaseSearchResult` (AniList / MAL / Simkl, whichever is active), and
+/// `DatabaseSearchResult` (AniList / MAL / Kitsu, whichever is active), and
 /// manga comes from `AnilistManga().search()` returning `MangaSummary`.
 ///
 /// Rather than widen `Database`'s interface -- which would force a matching

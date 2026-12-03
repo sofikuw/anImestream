@@ -4,9 +4,7 @@ import 'package:animestream/core/app/runtimeDatas.dart';
 import 'package:animestream/core/database/anilist/anilist.dart';
 import 'package:animestream/core/database/database.dart';
 import 'package:animestream/core/database/mal/mal.dart';
-import 'package:animestream/core/database/simkl/simkl.dart';
 import 'package:animestream/core/database/kitsu/kitsu.dart';
-import 'package:animestream/core/database/kitsu/login.dart';
 import 'package:animestream/core/database/types.dart';
 import 'package:animestream/core/metadata/metadataFallback.dart';
 
@@ -23,8 +21,6 @@ class DatabaseHandler extends Database {
     switch (dbs) {
       case Databases.anilist:
         return Anilist();
-      case Databases.simkl:
-        return Simkl();
       case Databases.mal:
         return MAL();
       case Databases.kitsu:
@@ -47,7 +43,7 @@ class DatabaseHandler extends Database {
   @override
   Future<DatabaseInfo> getAnimeInfo(int id) async {
     // Fallback cards carry a synthetic negative id. It is not an AniList,
-    // MAL or Simkl id, so resolve it before the database switch.
+    // MAL id, so resolve it before the database switch.
     if (AnimeMetadataRouter.instance.isFallbackId(id)) {
       return AnimeMetadataRouter.instance.info(id);
     }

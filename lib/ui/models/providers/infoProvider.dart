@@ -13,7 +13,9 @@ import 'package:animestream/core/data/watching.dart';
 import 'package:animestream/core/database/anilist/login.dart';
 import 'package:animestream/core/database/database.dart';
 import 'package:animestream/core/database/handler/handler.dart';
+import 'package:animestream/core/database/kitsu/kitsu.dart';
 import 'package:animestream/core/database/types.dart';
+import 'package:animestream/core/metadata/kitsuMetadata.dart';
 import 'package:animestream/core/metadata/metadataFallback.dart';
 import 'package:animestream/ui/models/snackBar.dart';
 import 'package:animestream/ui/models/sources.dart';
@@ -286,51 +288,42 @@ class InfoProvider extends ChangeNotifier {
     }
 
     final s = _altDatabases.toSet();
-    Future<List<AlternateDatabaseId>>? simklFuture;
-    Future<List<AlternateDatabaseId>>? kitsuFuture;
+    Future<List<AlternateDatabaseId>>? alternateFuture;
 
     try {
       if (!isFallback &&
           currentUserSettings?.database == Databases.anilist &&
           await AniListLogin().isAnilistLoggedIn()) {
         _loggedIn = true;
-        //fetch ids from simkl and save em
-        simklFuture = () async {
+        // Kitsu records a mapping for AniList entries, which gives the MAL id
+        // that list sync needs.
+        alternateFuture = () async {
           try {
-            final res = await DatabaseHandler(database: Databases.simkl).search("https://anilist.co/anime/$id");
-            if (res.isEmpty) return <AlternateDatabaseId>[];
-            final info = await DatabaseHandler(database: Databases.simkl).getAnimeInfo(res[0].id);
-            return info.alternateDatabases;
+            final kitsuId = await KitsuAnimeMetadata.kitsuIdForMapping(
+              'anilist/anime',
+              '$id',
+            );
+            if (kitsuId == null) return <AlternateDatabaseId>[];
+            return await Kitsu().getAlternateDatabases(int.parse(kitsuId));
           } catch (err) {
-            Logs.app.log("[INFO] couldnt fetch simkl data. ${err.toString()}");
-            if (currentUserSettings?.showErrors ?? false) {
-              floatingSnackBar("Couldnt fetch simkl data");
-            }
-            return <AlternateDatabaseId>[];
-          }
-        }();
-        //fetch ids from kitsu and save em
-        kitsuFuture = () async {
-          try {
-            final res = await DatabaseHandler(database: Databases.kitsu).search("https://kitsu.app/api/edge?filter[text]=anime+id+$id");
-            if (res.isEmpty) return <AlternateDatabaseId>[];
-            final info = await DatabaseHandler(database: Databases.kitsu).getAnimeInfo(res[0].id);
-            return info.alternateDatabases;
-          } catch (err) {
-            Logs.app.log("[INFO] couldnt fetch kitsu data. ${err.toString()}");
-            if (currentUserSettings?.showErrors ?? false) {
-              floatingSnackBar("Couldnt fetch kitsu data");
-            }
+            Logs.app.log("[INFO] couldn't fetch Kitsu ids. $err");
             return <AlternateDatabaseId>[];
           }
         }();
       }
 
-      final futures = await Future.wait([DatabaseHandler().getAnimeInfo(id), if (simklFuture != null) simklFuture, if (kitsuFuture != null) kitsuFuture]);
+      final futures = await Future.wait([
+        DatabaseHandler().getAnimeInfo(id),
+        if (alternateFuture != null) alternateFuture,
+      ]);
 
       final info = futures[0] as DatabaseInfo;
       s.addAll(info.alternateDatabases);
-      s.addAll(futures.length > 1 ? futures[1] as List<AlternateDatabaseId> : <AlternateDatabaseId>[]);
+      s.addAll(
+        futures.length > 1
+            ? futures[1] as List<AlternateDatabaseId>
+            : <AlternateDatabaseId>[],
+      );
       _altDatabases = s.toList();
       _dataLoaded = true;
       _data = info;

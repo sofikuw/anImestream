@@ -3,7 +3,6 @@ import 'package:animestream/core/commons/enums.dart';
 import 'package:animestream/core/database/anilist/mutations.dart';
 import 'package:animestream/core/database/database.dart';
 import 'package:animestream/core/database/mal/mutations.dart';
-import 'package:animestream/core/database/simkl/mutations.dart';
 import 'package:animestream/core/database/kitsu/mutations.dart';
 import 'package:animestream/core/database/types.dart';
 
@@ -61,7 +60,7 @@ class SyncHandler extends DatabaseMutation {
   /// `mutateAnimeList` above cannot be reused for this, and not because of its
   /// shape. It fans out over every database -- `Databases.values` for the active
   /// one, then each of `otherIds` -- so pointed at a manga it would post reading
-  /// progress to MAL and Simkl. Neither carries manga entries, so those writes
+  /// progress to MAL. It does not carry manga entries, so those writes
   /// would either fail or, worse, succeed against a colliding id and corrupt an
   /// unrelated anime entry.
   ///
@@ -137,8 +136,6 @@ class SyncHandler extends DatabaseMutation {
     switch (db) {
       case Databases.anilist:
         return AnilistMutations();
-      case Databases.simkl:
-        return SimklMutation();
       case Databases.mal:
         return MALMutation();
       case Databases.kitsu:

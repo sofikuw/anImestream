@@ -12,8 +12,7 @@ import 'package:animestream/core/database/database.dart';
 import 'package:animestream/core/database/kitsu/login.dart';
 import 'package:animestream/core/database/mal/login.dart';
 import 'package:animestream/core/database/mal/mal.dart';
-import 'package:animestream/core/database/simkl/login.dart';
-import 'package:animestream/core/database/simkl/types.dart';
+import 'package:animestream/core/database/mal/types.dart';
 import 'package:animestream/core/integrations/discord/gatewayRPC.dart';
 import 'package:animestream/ui/models/snackBar.dart';
 import 'package:animestream/ui/models/widgets/loader.dart';
@@ -33,7 +32,6 @@ class AccountSetting extends StatefulWidget {
 
 class _AccountSettingState extends State<AccountSetting> {
   bool anilistLoggedIn = false;
-  bool simklLoggedIn = false;
   bool malLoggedIn = false;
   bool kitsuLoggedIn = false;
   bool discordLoggedIn = false;
@@ -41,7 +39,6 @@ class _AccountSettingState extends State<AccountSetting> {
   String? discordUsername;
 
   UserModal? user;
-  UserModal? simklUser;
   UserModal? malUser;
   UserModal? kitsuUser;
 
@@ -56,7 +53,6 @@ class _AccountSettingState extends State<AccountSetting> {
   Future<void> _initData() async {
     await _checkLogins();
     if (!anilistLoggedIn &&
-        !simklLoggedIn &&
         !malLoggedIn &&
         !kitsuLoggedIn &&
         !discordLoggedIn) {
@@ -68,7 +64,6 @@ class _AccountSettingState extends State<AccountSetting> {
 
     await Future.wait([
       if (anilistLoggedIn) _fetchAnilistProfile(),
-      if (simklLoggedIn) _fetchSimklProfile(),
       if (malLoggedIn) _fetchMalProfile(),
       if (kitsuLoggedIn) _fetchKitsuProfile(),
     ]);
@@ -80,7 +75,6 @@ class _AccountSettingState extends State<AccountSetting> {
 
   Future<void> _checkLogins() async {
     final aniToken = await getSecureVal(SecureStorageKey.anilistToken);
-    final simklToken = await getSecureVal(SecureStorageKey.simklToken);
     final malToken = await getSecureVal(SecureStorageKey.malToken);
     final kitsuToken = await getSecureVal(SecureStorageKey.kitsuToken);
     final discordToken = await getSecureVal(SecureStorageKey.discordToken);
@@ -97,7 +91,6 @@ class _AccountSettingState extends State<AccountSetting> {
     if (mounted) {
       setState(() {
         anilistLoggedIn = aniToken != null;
-        simklLoggedIn = simklToken != null;
         malLoggedIn = malToken != null;
         kitsuLoggedIn = kitsuToken != null;
         discordLoggedIn =
@@ -123,21 +116,6 @@ class _AccountSettingState extends State<AccountSetting> {
         floatingSnackBar("Anilist error: ${err.toString()}");
         if (mounted) setState(() => anilistLoggedIn = false);
       }
-    }
-  }
-
-  Future<void> _fetchSimklProfile() async {
-    try {
-      final res = await SimklLogin().getUserProfile();
-      if (mounted) setState(() => simklUser = res);
-    } on SimklException catch (err) {
-      if (err.isUnauthorized) {
-        floatingSnackBar("Simkl token is invalid. Login again!");
-        await SimklLogin().removeToken();
-      }
-      if (mounted) setState(() => simklLoggedIn = false);
-    } catch (err) {
-      if (mounted) setState(() => simklLoggedIn = false);
     }
   }
 
@@ -188,10 +166,6 @@ class _AccountSettingState extends State<AccountSetting> {
         await AniListLogin().removeToken();
         if (mounted) setState(() => anilistLoggedIn = false);
         break;
-      case Databases.simkl:
-        await SimklLogin().removeToken();
-        if (mounted) setState(() => simklLoggedIn = false);
-        break;
       case Databases.mal:
         await MALLogin().removeToken();
         if (mounted) setState(() => malLoggedIn = false);
@@ -210,9 +184,6 @@ class _AccountSettingState extends State<AccountSetting> {
       switch (db) {
         case Databases.anilist:
           logged = await AniListLogin().initiateLogin();
-          break;
-        case Databases.simkl:
-          logged = await SimklLogin().initiateLogin();
           break;
         case Databases.mal:
           logged = await MALLogin().initiateLogin();
@@ -282,10 +253,6 @@ class _AccountSettingState extends State<AccountSetting> {
                             case Databases.anilist:
                               isLoggedIn = anilistLoggedIn;
                               userModal = user;
-                              break;
-                            case Databases.simkl:
-                              isLoggedIn = simklLoggedIn;
-                              userModal = simklUser;
                               break;
                             case Databases.mal:
                               isLoggedIn = malLoggedIn;

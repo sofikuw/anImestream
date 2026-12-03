@@ -45,7 +45,7 @@ class SettingsModal {
   /// The preferred download path for anime/banner downloads [defaults to the OS download path]
   final String? downloadPath;
 
-  /// The preferred database provider (SIMKL/MAL/AL) [defaults to Anilist]
+  /// The preferred database provider (MAL/Kitsu/AniList) [defaults to AniList]
   final Databases? database;
 
   /// Identifiers of built-in streaming providers the user removed.
@@ -58,7 +58,7 @@ class SettingsModal {
   /// Metadata sources the user turned off.
   ///
   /// AniList is preferred when enabled; otherwise search, Discover and details
-  /// use the enabled fallback sources in priority order. Selecting MAL or Simkl
+  /// use the enabled fallback sources in priority order. Selecting MAL or Kitsu
   /// as the database makes that provider the first source.
   final List<String>? disabledMetadataProviders;
 

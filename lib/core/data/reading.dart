@@ -37,7 +37,7 @@ const int _maxRows = 40;
 ///
 /// The AniList half is wired: `mutateMangaList` in
 /// `core/database/handler/syncHandler.dart`, which is AniList-only on purpose --
-/// `mutateAnimeList` cannot be reused because it cross-posts to MAL and Simkl,
+/// `mutateAnimeList` cannot be reused because it cross-posts to MAL,
 /// neither of which should receive manga.
 Future<void> storeReading({
   required String id,

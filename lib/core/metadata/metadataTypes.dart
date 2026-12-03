@@ -1,11 +1,10 @@
 import 'package:animestream/core/manga/types.dart';
 
-/// Offsets used to pack Kitsu and Simkl ids below AniList's positive id range.
+/// Offsets used to pack Kitsu ids below AniList's positive id range.
 ///
 /// Shared with the providers so a manga relation can link to the anime info
 /// page without importing the router (which would create an import cycle).
 const int kitsuAnimeIdOffset = 1000000000;
-const int simklAnimeIdOffset = 2000000000;
 
 /// Deterministic fallback id for an anime provider id.
 ///
@@ -15,8 +14,6 @@ int? animeFallbackId(String source, String providerId) {
   final raw = int.tryParse(providerId);
   if (raw == null || raw <= 0) return null;
   switch (source) {
-    case 'simkl':
-      return -simklAnimeIdOffset - raw;
     case 'kitsu':
       return -kitsuAnimeIdOffset - raw;
     default:
@@ -38,7 +35,7 @@ class MetadataUnavailableException implements Exception {
 
 /// A search / browse result from a fallback metadata provider.
 ///
-/// [source] is the provider's stable id ("mal", "kitsu" or "simkl") and
+/// [source] is the provider's stable id ("mal" or "kitsu") and
 /// [providerId] is
 /// the id that provider uses. The routers turn the pair into an app-local id
 /// before handing a result to the UI, so the rest of the app never has to know

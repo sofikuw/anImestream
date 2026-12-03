@@ -7,7 +7,6 @@ import 'package:animestream/core/manga/types.dart';
 import 'package:animestream/core/metadata/kitsuMetadata.dart';
 import 'package:animestream/core/metadata/malMetadata.dart';
 import 'package:animestream/core/metadata/metadataTypes.dart';
-import 'package:animestream/core/metadata/simklMetadata.dart';
 
 /// Reads the provider-related settings once per call so a settings change takes
 /// effect on the next request without a restart.
@@ -24,9 +23,8 @@ class MetadataSettings {
   /// Enabled fallback sources, in the order they are tried after AniList.
   ///
   /// Every provider is a first-class metadata source now, so the order is fixed
-  /// instead of configured separately: Kitsu comes before Simkl because Kitsu
-  /// can also fill Discover rails.
-  static const List<String> priority = <String>['mal', 'kitsu', 'simkl'];
+  /// instead of configured separately.
+  static const List<String> priority = <String>['mal', 'kitsu'];
 
   static List<String> get fallbackOrder =>
       priority.where(isEnabled).toList(growable: false);
@@ -42,8 +40,8 @@ class _AnimeFallbackEntry {
 /// Routes anime metadata to AniList's fallbacks and owns the app-local ids
 /// that let fallback results travel through the existing int-id UI.
 ///
-/// AniList ids are positive; fallback ids are negative. For MAL, Kitsu and
-/// Simkl the negative id is a deterministic encoding of the provider id, so a
+/// AniList ids are positive; fallback ids are negative. For MAL and Kitsu the
+/// negative id is a deterministic encoding of the provider id, so a
 /// local watch-history row still resolves after a restart. A registry covers
 /// provider ids that are not numeric, though all current providers use numbers.
 class AnimeMetadataRouter {
@@ -55,14 +53,12 @@ class AnimeMetadataRouter {
       <String, AnimeMetadataProvider>{
     'mal': MalAnimeMetadata(),
     'kitsu': KitsuAnimeMetadata(),
-    'simkl': SimklAnimeMetadata(),
   };
 
-  /// Kitsu and Simkl ids are packed below these offsets so a negative id can be
-  /// decoded after a restart. MAL ids are simply negated: AniList ids are
-  /// positive, so the ranges cannot collide.
+  /// Kitsu ids are packed below this offset so a negative id can be decoded
+  /// after a restart. MAL ids are simply negated: AniList ids are positive, so
+  /// the ranges cannot collide.
   static const int _kitsuOffset = kitsuAnimeIdOffset;
-  static const int _simklOffset = simklAnimeIdOffset;
 
   final Map<int, _AnimeFallbackEntry> _entries = <int, _AnimeFallbackEntry>{};
   final Map<String, int> _ids = <String, int>{};
@@ -225,29 +221,22 @@ class AnimeMetadataRouter {
         Logs.app.log('[metadata] MAL has no anime $malId: $err');
       }
     }
-    final kitsuId = await KitsuAnimeMetadata.kitsuIdForMapping('myanimelist/anime', malId.toString());
-    if (kitsuId != null) {
-      final kitsu = _providers['kitsu'];
-      if (kitsu != null) {
+    final kitsu = _providers['kitsu'];
+    if (kitsu != null) {
+      // A card discovered while AniList was active keeps its AniList id even
+      // after switching to MAL, so MAL sees an id it has never heard of. Kitsu
+      // records both MAL and AniList mappings, so try both.
+      for (final site in <String>['myanimelist/anime', 'anilist/anime']) {
+        final kitsuId =
+            await KitsuAnimeMetadata.kitsuIdForMapping(site, '$malId');
+        if (kitsuId == null) continue;
         try {
           return _toInfo(await kitsu.details(kitsuId));
         } catch (err) {
-          Logs.app.log('[metadata] Kitsu has no anime mapped to MAL $malId: $err');
+          Logs.app.log(
+            '[metadata] Kitsu has no anime mapped to $site $malId: $err',
+          );
         }
-      }
-    }
-    // A card discovered while AniList was active keeps its AniList id even
-    // after switching to MAL, so MAL sees an id it has never heard of. Simkl
-    // can resolve an AniList URL back to a real entry.
-    final simkl = _providers['simkl'];
-    if (simkl != null) {
-      try {
-        final results = await simkl.search('https://anilist.co/anime/$malId');
-        if (results.isNotEmpty) {
-          return _toInfo(await simkl.details(results.first.providerId));
-        }
-      } catch (err) {
-        Logs.app.log('[metadata] Simkl could not resolve AniList $malId: $err');
       }
     }
     throw MetadataUnavailableException('No metadata source knows anime $malId');
@@ -263,9 +252,6 @@ class AnimeMetadataRouter {
     if (entry != null) {
       source = entry.source;
       providerId = entry.providerId;
-    } else if (id <= -_simklOffset) {
-      source = 'simkl';
-      providerId = (-(id + _simklOffset)).toString();
     } else if (id <= -_kitsuOffset) {
       source = 'kitsu';
       providerId = (-(id + _kitsuOffset)).toString();

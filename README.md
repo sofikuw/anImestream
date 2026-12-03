@@ -36,7 +36,7 @@ beta that shares the same Flutter code, with the gaps listed in
 | **Discover** | Trending and popular anime, recommendations, trending and popular manga, recently updated and this season — in that order, so what is worth watching comes first. |
 | **Stream** | Built-in sources and installable JavaScript extensions, with a modern player: subtitles, gestures, speed control, wakelock, picture-in-picture, and a floating mini player that keeps the episode playing while you browse. |
 | **Read** | Manga chapters from built-in sources or extensions, with progress tracking and per-chapter downloads. Batch downloads run in parallel, just like anime episodes. |
-| **Track** | AniList, MyAnimeList and Simkl, including progress updates and alternate-ID sync. |
+| **Track** | AniList, MyAnimeList and Kitsu, including progress updates and alternate-ID sync. |
 | **Offline** | Download anime episodes and manga chapters for offline use. |
 | **Resume** | Continue watching and reading from the home screen, with or without an account. |
 | **Personalise** | Light and dark themes, dynamic colour, title preferences, and a choice of two launcher icons from **Settings → App Icon**. |
@@ -56,7 +56,7 @@ to hide it.
 | Anime streaming | ✅ | ✅ |
 | Manga reading and downloads | ✅ | ⚠️ |
 | Search and discovery | ✅ | ✅ |
-| AniList / MAL / Simkl tracking | ✅ | ✅ |
+| AniList / MAL / Kitsu tracking | ✅ | ✅ |
 | Episode and chapter downloads | ✅ | ⚠️ |
 | Mini player and PiP | ✅ | ✅ |
 | Launcher icon picker | ✅ | ✅ |
@@ -168,13 +168,13 @@ Values are supplied at build time with `--dart-define` or
 
 | Key | Purpose |
 | --- | --- |
-| `SIMKL_CLIENT_ID` | Simkl OAuth client ID |
-| `SIMKL_CLIENT_SECRET` | Simkl OAuth client secret |
+| `KITSU_CLIENT_ID` | Optional Kitsu OAuth app client ID |
+| `KITSU_CLIENT_SECRET` | Optional Kitsu OAuth app client secret |
 | `COMMENTUM_API_URL` | Commentum comments backend |
 | `DISCORD_APP_ID` | Discord Rich Presence application ID |
 
 For GitHub Actions, provide them as repository secrets:
-`SIMKL_CLIENT_ID`, `SIMKL_CLIENT_SECRET`, `COMMENTUM_API_URL`, `DISCORD_APP_ID`.
+`KITSU_CLIENT_ID`, `KITSU_CLIENT_SECRET`, `COMMENTUM_API_URL`, `DISCORD_APP_ID`.
 
 Android release signing additionally uses `ANDROID_KEYSTORE_BASE64`,
 `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD` and `ANDROID_STORE_PASSWORD`.
