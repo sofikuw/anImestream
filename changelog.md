@@ -10,8 +10,8 @@ than pretending to cover the fork's earlier life. That history is in the git log
 ## [1.2.10] - 2026-12-03
 
 ### Added
-- **Kitsu login.** **Settings → Account** now asks for a Kitsu email or
-  username and password, stores the access and refresh tokens, and shows the
+- **Kitsu login.** **Settings → Account** now asks for a Kitsu email or profile
+  slug and password, stores the access and refresh tokens, and shows the
   profile card once signed in.
 - **Kitsu progress and stats.** Watching an episode writes the real
   `library-entries` progress to Kitsu, opening an anime reads it back, and
@@ -28,9 +28,19 @@ than pretending to cover the fork's earlier life. That history is in the git log
   account no longer starts with an empty history.
 
 ### Fixed
+- **MAL stats were always zero.** MAL v2 nests the totals under
+  `anime_statistics` with `num_*` keys; the app asked for the v1
+  `anime_stats` and read `total_entries`, so the stats screen showed zeros for
+  every account.
 - **Kitsu login could never succeed.** The app posted to the JSON:API endpoint
   with the JSON:API content type instead of `/api/oauth/token` with a JSON
   body, and there was no way to enter credentials.
+- **Kitsu accepts a display name.** Kitsu only authenticates an email or the
+  profile slug, so a display name is now resolved through the public user
+  search and the login is retried with the slug.
+- **Kitsu login failures say what to check.** A rejected login now opens a
+  dialog naming the identifier it sent and pointing at the email, the slug and
+  Google/Facebook-created accounts, instead of a three-second `invalid_grant`.
 - **MAL login on iOS.** The `auth.animestream` callback scheme was missing from
   `Info.plist`, so the browser could not return to the app.
 - **MAL login rejected valid codes.** PKCE now uses the `plain` method with the
