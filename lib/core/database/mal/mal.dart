@@ -63,22 +63,35 @@ class MAL extends Database {
   /// Lifetime anime totals. `/@me` reads the token's own account, so it cannot
   /// fail because the profile name differs from the list name; the username is
   /// kept as a fallback for a token that MAL refuses there.
+  ///
+  /// MAL v2 nests the totals under `anime_statistics` with `num_*` keys; the
+  /// older `anime_stats` / `total_entries` names belong to the v1 API and are
+  /// silently dropped, which showed every total as zero.
   Future<({int entries, int episodes, int minutes})> getUserStats(
       String userName) async {
     Object? firstError;
     for (final who in <String>['@me', Uri.encodeComponent(userName)]) {
       try {
         final body = await fetch(
-          'https://api.myanimelist.net/v2/users/$who?fields=anime_stats',
+          'https://api.myanimelist.net/v2/users/$who?fields=anime_statistics',
         );
         final data = jsonDecode(body) as Map<String, dynamic>;
-        final anime = data['anime_stats'] as Map<String, dynamic>? ?? const {};
-        final total = (anime['total_entries'] as num?)?.toInt() ?? 0;
-        final planned = (anime['plan_to_watch'] as num?)?.toInt() ?? 0;
-        final days = (anime['days_watched'] as num?)?.toDouble() ?? 0;
+        final anime = data['anime_statistics'];
+        if (anime is! Map) {
+          throw MalException('MAL sent no anime statistics for $who', 400);
+        }
+        int count(String key) => (anime[key] as num?)?.toInt() ?? 0;
+        final days = ((anime['num_days_watched'] ?? anime['num_days']) as num?)
+                ?.toDouble() ??
+            0;
         return (
-          entries: total - planned,
-          episodes: (anime['episodes_watched'] as num?)?.toInt() ?? 0,
+          // `num_items` also counts plan-to-watch, so add the four real
+          // statuses instead of subtracting from a total.
+          entries: count('num_items_watching') +
+              count('num_items_completed') +
+              count('num_items_on_hold') +
+              count('num_items_dropped'),
+          episodes: count('num_episodes'),
           minutes: (days * 1440).round(),
         );
       } on MalException catch (err) {
