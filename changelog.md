@@ -7,6 +7,41 @@ the release workflow creates.
 This file was created empty upstream, so the history below starts here rather
 than pretending to cover the fork's earlier life. That history is in the git log.
 
+## [1.2.10] - 2026-12-03
+
+### Added
+- **Kitsu login.** **Settings → Account** now asks for a Kitsu email or
+  username and password, stores the access and refresh tokens, and shows the
+  profile card once signed in.
+- **Kitsu progress and stats.** Watching an episode writes the real
+  `library-entries` progress to Kitsu, opening an anime reads it back, and
+  tapping the Kitsu card shows lifetime episodes and hours.
+- **MAL stats from the account card.** Tapping the MAL card reads the signed-in
+  user's own `/@me` stats instead of querying whichever database happened to be
+  the default.
+
+### Changed
+- **Kitsu requests use `kitsu.io`.** `kitsu.app` sits behind a Cloudflare check
+  that rejects the app's HTTP client, which broke both login and the Kitsu
+  metadata fallback.
+- **Continue Watching keeps a local row for every database.** A Kitsu or MAL
+  account no longer starts with an empty history.
+
+### Fixed
+- **Kitsu login could never succeed.** The app posted to the JSON:API endpoint
+  with the JSON:API content type instead of `/api/oauth/token` with a JSON
+  body, and there was no way to enter credentials.
+- **MAL login on iOS.** The `auth.animestream` callback scheme was missing from
+  `Info.plist`, so the browser could not return to the app.
+- **MAL login rejected valid codes.** PKCE now uses the `plain` method with the
+  verifier as the challenge, and the token request sends the real verifier.
+- **MAL errors say what happened.** The status code and MAL's own message
+  replace "SOMETHING WRONG HAPPENED WHILE FETCHING MAL".
+
+### Removed
+- **Simkl.** The account card, the default-database option, the metadata
+  fallback and its handlers are gone; AniList, MAL and Kitsu remain.
+
 ## [1.2.9] - 2026-12-02
 
 ### Added
