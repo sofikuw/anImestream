@@ -213,7 +213,26 @@ class _AccountSettingState extends State<AccountSetting> {
           : err is MalLoginException
               ? err.message
               : err.toString();
-      floatingSnackBar("Login failed: $message");
+      // A rejected Kitsu login needs more than a three-second snackbar: the
+      // message explains which identifier Kitsu accepts.
+      if (err is KitsuException && err.isInvalidGrant && mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (context) => AlertDialog(
+            backgroundColor: appTheme.backgroundColor,
+            title: const Text("Kitsu login failed"),
+            content: Text(message),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text("OK"),
+              ),
+            ],
+          ),
+        );
+      } else {
+        floatingSnackBar("Login failed: $message");
+      }
       print(err.toString());
     }
   }
@@ -501,6 +520,7 @@ class _AccountSettingState extends State<AccountSetting> {
               enableSuggestions: false,
               decoration: const InputDecoration(
                 hintText: "Kitsu email or username",
+                helperText: "Email, profile link name or display name",
                 border: OutlineInputBorder(),
               ),
             ),
