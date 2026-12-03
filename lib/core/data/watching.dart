@@ -6,7 +6,10 @@ import "package:animestream/core/commons/enums/hiveEnums.dart";
 import "package:animestream/core/database/anilist/login.dart";
 import "package:animestream/core/database/anilist/queries.dart";
 import "package:animestream/core/database/anilist/types.dart";
+import "package:animestream/core/database/database.dart";
 import "package:animestream/core/database/handler/syncHandler.dart";
+import "package:animestream/core/database/kitsu/kitsu.dart";
+import "package:animestream/core/database/mal/mal.dart";
 import "package:animestream/core/database/types.dart";
 import "package:animestream/core/commons/enums.dart";
 
@@ -22,35 +25,33 @@ Future<void> storeWatching(
   double? rating,
 }) async {
   try {
-    //add to anilist if the user is logged in
     Logs.app.log("SETTING WATCHED TO $watched");
-    // Negative ids are app-local metadata fallback ids, not AniList media ids.
-    // Writing one to AniList would touch the wrong entry, so keep those local.
-    // Respect user's active database (AniList, MAL, or Simkl) via SyncHandler/DatabaseHandler instead of hardcoding AniList check.
+
+    // Keep a local row for every database, not only for fallback ids. Without
+    // it Continue Watching is empty for a Kitsu/MAL account, because those
+    // services are not queried by the local list reader.
+    final box = await Hive.openBox(_boxName);
+    final List<dynamic> watchingList = List.castFrom(box.get('watching') ?? []);
+    watchingList.removeWhere((item) => item['id'] == id);
+    watchingList.add({
+      'title': title,
+      'imageUrl': imageUrl,
+      'id': id,
+      'watched': watched,
+      'rating': rating,
+      'totalEpisodes': totalEpisodes,
+    });
+    await box.put('watching', watchingList);
+    await box.close();
+
+    // Negative ids are app-local metadata fallback ids, not remote media ids.
     if (id >= 0) {
-      SyncHandler()
-          .mutateAnimeList(id: id, status: MediaStatus.CURRENT, progress: watched, otherIds: alternateDatabases);
-    } else {
-      var box = await Hive.openBox(_boxName);
-      if (!box.isOpen) {
-        box = await Hive.openBox(_boxName);
-      }
-      final List<dynamic> watchingList = List.castFrom(box.get('watching') ?? []);
-      // final currList = watchingList.where((item) => item['id'] == id).toList();
-      // if (currList.length != 0 && currList[0]['watched'] <= watched) {
-      watchingList.removeWhere((item) => item['id'] == id);
-      // }
-      watchingList.add({
-        'title': title,
-        'imageUrl': imageUrl,
-        'id': id,
-        'watched': watched,
-        'rating': rating,
-        'totalEpisodes': totalEpisodes,
-      });
-      // print(watchingList);
-      box.put('watching', watchingList);
-      box.close();
+      SyncHandler().mutateAnimeList(
+        id: id,
+        status: MediaStatus.CURRENT,
+        progress: watched,
+        otherIds: alternateDatabases,
+      );
     }
   } catch (err) {
     Logs.app.log("storeWatching for anime $id: $err", addToBuffer: true);
@@ -60,7 +61,18 @@ Future<void> storeWatching(
 Future<void> updateWatching(int? id, String title, int watched, List<AlternateDatabaseId> otherIds) async {
   try {
     Logs.app.log("UPDATING WATCHED TO $watched");
-    // Respect active database (AniList, MAL, or Simkl) via SyncHandler instead of hardcoding AniList login check.
+
+    if (id != null) {
+      final box = await Hive.openBox(_boxName);
+      final List<dynamic> watchingList = List.castFrom(box.get('watching') ?? []);
+      final index = watchingList.indexWhere((item) => item['id'] == id);
+      if (index != -1) {
+        watchingList[index]['watched'] = watched;
+        await box.put('watching', watchingList);
+      }
+      await box.close();
+    }
+
     if ((id ?? 0) >= 0) {
       if (id == null) throw Exception("ERR_NO_ID_PROVIDED");
       SyncHandler().mutateAnimeList(
@@ -70,20 +82,6 @@ Future<void> updateWatching(int? id, String title, int watched, List<AlternateDa
         progress: watched,
         otherIds: otherIds,
       );
-    } else {
-      var box = await Hive.openBox(_boxName);
-      if (!box.isOpen) {
-        box = await Hive.openBox(_boxName);
-      }
-      final List<dynamic> watchingList = List.castFrom(box.get('watching') ?? []);
-      final index = watchingList.indexWhere((item) => item['title'] == title);
-      if (index != -1) {
-        watchingList[index]['watched'] = watched;
-      } else {
-        Logs.app.log("Anime entry doesn't exists to make progress update");
-      }
-      box.put('watching', watchingList);
-      box.close();
     }
   } catch (err) {
     Logs.app.log("updateWatching for anime $id: $err", addToBuffer: true);
@@ -102,15 +100,14 @@ Future<List<UserAnimeListItem>> getWatchedList({String? userName}) async {
     }
   }
 
-  // Fallback titles are never written to AniList, so their local rows must be
-  // merged in even when the user is signed in. When signed out this is the
-  // only list, which preserves the previous behaviour.
+  // Local rows cover fallback titles and every non-AniList database. Merge
+  // them in even when AniList is signed in; a row whose id AniList already
+  // returned is skipped below.
   final box = await Hive.openBox(_boxName);
   final List<dynamic> watching = List.castFrom(box.get('watching') ?? []);
   for (final e in watching.reversed) {
     final id = e['id'];
     if (id is! int) continue;
-    if (loggedIn && id >= 0) continue;
     if (recentlyWatched.any((item) => item.id == id)) continue;
     recentlyWatched.add(UserAnimeListItem(
         id: id,
@@ -127,6 +124,25 @@ Future<List<UserAnimeListItem>> getWatchedList({String? userName}) async {
 
 /// Returns the watch progress. -1 is returned if entry doesnt exist
 Future<int> getAnimeWatchProgress(int id, MediaStatus? status) async {
+  // A Kitsu or MAL account keeps its list on that service, so read the number
+  // from there first. Local Hive rows remain the offline fallback.
+  final activeDb = currentUserSettings?.database ?? Databases.anilist;
+  if (id > 0 && activeDb == Databases.kitsu) {
+    try {
+      final remote = await Kitsu().getAnimeWatchProgress(id);
+      if (remote.progress != null) return remote.progress!;
+    } catch (err) {
+      Logs.app.log("Kitsu progress read failed for $id: $err");
+    }
+  }
+  if (id > 0 && activeDb == Databases.mal) {
+    try {
+      final remote = await MAL().getAnimeWatchProgress(id);
+      if (remote.progress != null) return remote.progress!;
+    } catch (err) {
+      Logs.app.log("MAL progress read failed for $id: $err");
+    }
+  }
   if (await AniListLogin().isAnilistLoggedIn() && status != null) {
     // If storedUserData isn't populated yet (e.g. fresh login), fall back to
     // the local Hive cache so the user doesn't lose their progress.

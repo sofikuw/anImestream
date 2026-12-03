@@ -11,6 +11,7 @@ import 'package:animestream/core/database/anilist/types.dart';
 import 'package:animestream/core/database/database.dart';
 import 'package:animestream/core/database/kitsu/login.dart';
 import 'package:animestream/core/database/mal/login.dart';
+import 'package:animestream/core/database/mal/mal.dart';
 import 'package:animestream/core/database/simkl/login.dart';
 import 'package:animestream/core/database/simkl/types.dart';
 import 'package:animestream/core/integrations/discord/gatewayRPC.dart';
@@ -42,6 +43,7 @@ class _AccountSettingState extends State<AccountSetting> {
   UserModal? user;
   UserModal? simklUser;
   UserModal? malUser;
+  UserModal? kitsuUser;
 
   bool loading = true;
 
@@ -53,7 +55,11 @@ class _AccountSettingState extends State<AccountSetting> {
 
   Future<void> _initData() async {
     await _checkLogins();
-    if (!anilistLoggedIn && !simklLoggedIn && !malLoggedIn && !discordLoggedIn) {
+    if (!anilistLoggedIn &&
+        !simklLoggedIn &&
+        !malLoggedIn &&
+        !kitsuLoggedIn &&
+        !discordLoggedIn) {
       if (mounted) {
         setState(() => loading = false);
       }
@@ -64,6 +70,7 @@ class _AccountSettingState extends State<AccountSetting> {
       if (anilistLoggedIn) _fetchAnilistProfile(),
       if (simklLoggedIn) _fetchSimklProfile(),
       if (malLoggedIn) _fetchMalProfile(),
+      if (kitsuLoggedIn) _fetchKitsuProfile(),
     ]);
 
     if (mounted) {
@@ -138,6 +145,14 @@ class _AccountSettingState extends State<AccountSetting> {
     try {
       final res = await MALLogin().getUserProfile();
       if (mounted) setState(() => malUser = res);
+    } on MalException catch (err) {
+      if (err.isUnauthorized) {
+        floatingSnackBar("MAL token is invalid. Login again!");
+        await MALLogin().removeToken();
+      } else {
+        floatingSnackBar("MAL error: ${err.message}");
+      }
+      if (mounted) setState(() => malLoggedIn = false);
     } catch (err) {
       floatingSnackBar("MAL error: ${err.toString()}");
       if (mounted) setState(() => malLoggedIn = false);
@@ -146,10 +161,23 @@ class _AccountSettingState extends State<AccountSetting> {
 
   Future<void> _fetchKitsuProfile() async {
     try {
-      final res = await KitsuLogin().initiateLogin();
-      if (mounted) setState(() => kitsuLoggedIn = res);
+      final res = await KitsuLogin().getUserProfile();
+      if (mounted) {
+        setState(() {
+          kitsuUser = res;
+          kitsuLoggedIn = true;
+        });
+      }
+    } on KitsuException catch (err) {
+      if (err.isUnauthorized) {
+        floatingSnackBar("Kitsu token is invalid. Login again!");
+        await KitsuLogin().removeToken();
+      } else {
+        floatingSnackBar("Kitsu error: ${err.message}");
+      }
+      if (mounted) setState(() => kitsuLoggedIn = false);
     } catch (err) {
-      if (mounted) floatingSnackBar("Kitsu login failed: ${err.toString()}");
+      if (mounted) floatingSnackBar("Kitsu error: $err");
       if (mounted) setState(() => kitsuLoggedIn = false);
     }
   }
@@ -190,7 +218,11 @@ class _AccountSettingState extends State<AccountSetting> {
           logged = await MALLogin().initiateLogin();
           break;
         case Databases.kitsu:
-          logged = await _promptKitsuLogin(context);
+          final credentials = await _promptKitsuCredentials(context);
+          if (credentials == null) return;
+          final login = KitsuLogin();
+          await login.saveCredentials(credentials[0], credentials[1]);
+          logged = await login.initiateLogin();
           break;
       }
 
@@ -205,7 +237,12 @@ class _AccountSettingState extends State<AccountSetting> {
         }
       }
     } catch (err) {
-      floatingSnackBar("Login failed! Try again");
+      final message = err is KitsuException
+          ? err.message
+          : err is MalLoginException
+              ? err.message
+              : err.toString();
+      floatingSnackBar("Login failed: $message");
       print(err.toString());
     }
   }
@@ -256,7 +293,7 @@ class _AccountSettingState extends State<AccountSetting> {
                               break;
                             case Databases.kitsu:
                               isLoggedIn = kitsuLoggedIn;
-                              userModal = null;
+                              userModal = kitsuUser;
                               break;
                           }
 
@@ -476,13 +513,14 @@ class _AccountSettingState extends State<AccountSetting> {
     );
     return accepted ?? false;
   }
-}
 
-  Future<bool> _promptKitsuLogin(BuildContext context) async {
+  /// Collects Kitsu credentials. Authentication happens after the dialog
+  /// closes, so a server error cannot leave the dialog hanging.
+  Future<List<String>?> _promptKitsuCredentials(BuildContext context) async {
     final usernameController = TextEditingController();
     final passwordController = TextEditingController();
-    if (!mounted) return false;
-    final result = await showDialog<bool>(
+    if (!mounted) return null;
+    final result = await showDialog<List<String>>(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor: appTheme.backgroundColor,
@@ -494,7 +532,10 @@ class _AccountSettingState extends State<AccountSetting> {
               controller: usernameController,
               autocorrect: false,
               enableSuggestions: false,
-              decoration: const InputDecoration(hintText: "Kitsu username", border: OutlineInputBorder()),
+              decoration: const InputDecoration(
+                hintText: "Kitsu email or username",
+                border: OutlineInputBorder(),
+              ),
             ),
             const SizedBox(height: 10),
             TextField(
@@ -502,30 +543,39 @@ class _AccountSettingState extends State<AccountSetting> {
               obscureText: true,
               autocorrect: false,
               enableSuggestions: false,
-              decoration: const InputDecoration(hintText: "Kitsu password", border: OutlineInputBorder()),
+              decoration: const InputDecoration(
+                hintText: "Kitsu password",
+                border: OutlineInputBorder(),
+              ),
             ),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text("Cancel")),
           TextButton(
-            onPressed: () async {
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text("Cancel"),
+          ),
+          TextButton(
+            onPressed: () {
               final username = usernameController.text.trim();
               final password = passwordController.text;
               if (username.isEmpty || password.isEmpty) {
-                Navigator.of(context).pop(false);
+                Navigator.of(context).pop();
                 return;
               }
-              await KitsuLogin().saveCredentials(username, password);
-              final ok = await KitsuLogin().initiateLogin();
-              if (context.mounted) Navigator.of(context).pop(ok);
+              Navigator.of(context).pop(<String>[username, password]);
             },
             child: const Text("Login"),
           ),
         ],
       ),
     );
-    usernameController.dispose();
-    passwordController.dispose();
-    return result ?? false;
+    // Dispose after the exit transition; a field rebuilt with a disposed
+    // controller throws.
+    Future.delayed(const Duration(milliseconds: 500), () {
+      usernameController.dispose();
+      passwordController.dispose();
+    });
+    return result;
   }
+}

@@ -41,6 +41,8 @@ enum SecureStorageKey {
 
   //kitsu
   kitsuToken("kitsu_token"),
+  kitsuRefreshToken("kitsu_refresh_token"),
+  kitsuUserId("kitsu_user_id"),
   kitsuUsername("kitsu_username"),
   kitsuPassword("kitsu_password");
 

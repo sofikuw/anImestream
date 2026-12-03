@@ -63,6 +63,24 @@ class KitsuInfo extends DatabaseInfo {
   int? get episodes => null;
 }
 
+class KitsuRelated extends DatabaseRelatedRecommendation {
+  final int id;
+  final Map<String, String?> title;
+  final String cover;
+  final String type;
+  final double? rating;
+  final String? relationType;
+
+  KitsuRelated({
+    required this.id,
+    required this.title,
+    required this.cover,
+    required this.type,
+    this.rating,
+    this.relationType,
+  });
+}
+
 class KitsuMutationResult extends DatabaseMutationResult {
   final bool success;
   final dynamic data;

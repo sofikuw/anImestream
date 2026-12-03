@@ -10,10 +10,10 @@ class MalException implements Exception {
 
   bool get isUnauthorized => statusCode == 401;
 
+  bool get isNotFound => statusCode == 404;
+
   @override
-  String toString() {
-    return "MalException: $message";
-  }
+  String toString() => message;
 }
 
 class MALAuthResponse {

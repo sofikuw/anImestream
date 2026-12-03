@@ -4,6 +4,7 @@ import 'package:animestream/core/commons/enums.dart';
 import 'package:animestream/core/data/secureStorage.dart';
 import 'package:animestream/core/database/database.dart';
 import 'package:animestream/core/database/mal/login.dart';
+import 'package:animestream/core/database/mal/types.dart';
 import 'package:animestream/core/database/types.dart';
 import 'package:animestream/core/network/network.dart';
 
@@ -25,14 +26,41 @@ class MAL extends Database {
     if (headers != null && !refreshHeaders) return headers!;
     final token = await getSecureVal(SecureStorageKey.malToken);
     final map = {
-      'Authorization': "Bearer ${token}",
+      'Authorization': "Bearer ${token ?? ''}",
     };
     headers = map;
     return map;
   }
 
-  Future<({int entries, int minutes})> getUserStats(String userName) async {
-    final body = await fetch('https://api.myanimelist.net/v2/users/$userName?fields=anime_stats');
+  /// Drops the cached Authorization header. Call on logout and after a new
+  /// login so the next request cannot reuse the previous account's token.
+  static void clearHeaderCache() {
+    headers = null;
+  }
+
+  /// Reads the signed-in user's own list status for one anime.
+  Future<({int? progress, int? totalEpisodes, String? status})>
+      getAnimeWatchProgress(int animeId) async {
+    final token = await getSecureVal(SecureStorageKey.malToken);
+    if (token == null || token.isEmpty) {
+      throw MalException('Not logged in to MAL.', 401);
+    }
+    final body = await fetch(
+      'https://api.myanimelist.net/v2/anime/$animeId'
+      '?fields=my_list_status,num_episodes',
+    );
+    final data = jsonDecode(body) as Map<String, dynamic>;
+    final list = data['my_list_status'];
+    return (
+      progress: list is Map
+          ? (list['num_episodes_watched'] as num?)?.toInt()
+          : null,
+      totalEpisodes: (data['num_episodes'] as num?)?.toInt(),
+      status: list is Map ? list['status']?.toString() : null,
+    );
+  }
+
+  Future<({int entries, int minutes})> getUserStats(String userName) async {    final body = await fetch('https://api.myanimelist.net/v2/users/$userName?fields=anime_stats');
     final data = jsonDecode(body) as Map<String, dynamic>;
     final anime = data['anime_stats'] as Map<String, dynamic>? ?? const {};
     final total = (anime['total_entries'] as num?)?.toInt() ?? 0;
@@ -44,12 +72,10 @@ class MAL extends Database {
   Future<String> fetch(String url,
       {int recallAttempt = 0, bool refreshHeaders = false}) async {
     if (recallAttempt > 2)
-      throw Exception("MAL-FETCH: MAX RECALL DEPTH LIMIT REACHED!");
+      throw MalException("MAL-FETCH: too many retries", 0);
 
     final headers = await getHeader(refreshHeaders: refreshHeaders);
     final res = await get(Uri.parse(url), headers: headers);
-
-    // print(res.statusCode);
 
     if (res.statusCode == 401) {
       await MALLogin().refreshToken();
@@ -57,11 +83,25 @@ class MAL extends Database {
           recallAttempt: recallAttempt + 1, refreshHeaders: true);
     }
 
-    //might have to remove this!
     if (res.statusCode != 200) {
-      throw Exception("SOMETHING WRONG HAPPENED WHILE FETCHING MAL");
+      throw MalException(_message(res), res.statusCode);
     }
 
     return res.body;
+  }
+
+  /// MAL puts the useful part of a failure in `message` / `error`, when it
+  /// sends JSON at all. Keep the status code visible either way.
+  static String _message(Response res) {
+    try {
+      final json = jsonDecode(res.body);
+      if (json is Map) {
+        final message = json['message'] ?? json['error'];
+        if (message != null) return 'MAL: $message (${res.statusCode})';
+      }
+    } catch (_) {}
+    final body = res.body.trim();
+    if (body.isEmpty) return 'MAL request failed (${res.statusCode})';
+    return 'MAL request failed (${res.statusCode}): $body';
   }
 }
