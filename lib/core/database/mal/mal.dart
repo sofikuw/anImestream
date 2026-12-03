@@ -60,13 +60,35 @@ class MAL extends Database {
     );
   }
 
-  Future<({int entries, int minutes})> getUserStats(String userName) async {    final body = await fetch('https://api.myanimelist.net/v2/users/$userName?fields=anime_stats');
-    final data = jsonDecode(body) as Map<String, dynamic>;
-    final anime = data['anime_stats'] as Map<String, dynamic>? ?? const {};
-    final total = (anime['total_entries'] as num?)?.toInt() ?? 0;
-    final planned = (anime['plan_to_watch'] as num?)?.toInt() ?? 0;
-    final days = (anime['days_watched'] as num?)?.toDouble() ?? 0;
-    return (entries: total - planned, minutes: (days * 1440).round());
+  /// Lifetime anime totals. `/@me` reads the token's own account, so it cannot
+  /// fail because the profile name differs from the list name; the username is
+  /// kept as a fallback for a token that MAL refuses there.
+  Future<({int entries, int episodes, int minutes})> getUserStats(
+      String userName) async {
+    Object? firstError;
+    for (final who in <String>['@me', Uri.encodeComponent(userName)]) {
+      try {
+        final body = await fetch(
+          'https://api.myanimelist.net/v2/users/$who?fields=anime_stats',
+        );
+        final data = jsonDecode(body) as Map<String, dynamic>;
+        final anime = data['anime_stats'] as Map<String, dynamic>? ?? const {};
+        final total = (anime['total_entries'] as num?)?.toInt() ?? 0;
+        final planned = (anime['plan_to_watch'] as num?)?.toInt() ?? 0;
+        final days = (anime['days_watched'] as num?)?.toDouble() ?? 0;
+        return (
+          entries: total - planned,
+          episodes: (anime['episodes_watched'] as num?)?.toInt() ?? 0,
+          minutes: (days * 1440).round(),
+        );
+      } on MalException catch (err) {
+        firstError ??= err;
+        // A private or missing list will fail the same way for both names.
+        if (err.statusCode != 400 && err.statusCode != 404) rethrow;
+      }
+    }
+    throw firstError ??
+        MalException('MAL did not return stats for $userName', 0);
   }
 
   Future<String> fetch(String url,

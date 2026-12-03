@@ -321,7 +321,8 @@ class _HomeState extends State<Home> {
           overlayColor: WidgetStatePropertyAll(appTheme.accentColor.withValues(alpha: 0.1)),
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute(
-              builder: (context) => UserStats(userModal: storedUserData!),
+              builder: (context) =>
+                  UserStats(userModal: storedUserData!, databaseId: 'anilist'),
             ),
           ),
           child: Container(

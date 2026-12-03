@@ -5,7 +5,10 @@ import 'dart:ui';
 import 'package:animestream/core/app/runtimeDatas.dart';
 import 'package:animestream/core/database/anilist/queries.dart';
 import 'package:animestream/core/database/anilist/types.dart';
+import 'package:animestream/core/database/kitsu/kitsu.dart';
+import 'package:animestream/core/database/kitsu/login.dart';
 import 'package:animestream/core/database/mal/mal.dart';
+import 'package:animestream/core/database/mal/types.dart';
 import 'package:animestream/ui/models/snackBar.dart';
 import 'package:animestream/ui/models/widgets/loader.dart';
 import 'package:animestream/ui/pages/settingPages/common.dart';
@@ -13,7 +16,11 @@ import 'package:flutter/material.dart';
 
 class UserStats extends StatefulWidget {
   final UserModal userModal;
-  const UserStats({super.key, required this.userModal});
+
+  /// Which account's stats to show. Null falls back to the default database.
+  final String? databaseId;
+
+  const UserStats({super.key, required this.userModal, this.databaseId});
 
   @override
   State<UserStats> createState() => _UserStatsState();
@@ -29,19 +36,35 @@ class _UserStatsState extends State<UserStats> {
 
   Future<void> fetchUserStats() async {
     try {
-      final database = currentUserSettings?.database ?? Databases.anilist;
+      final database = widget.databaseId != null
+          ? DatabaseFromString.getDb(widget.databaseId!)
+          : currentUserSettings?.database ?? Databases.anilist;
       if (database == Databases.mal) {
         final res = await MAL().getUserStats(user.name);
         if (!mounted) return;
         setState(() {
           stats = AnilistUserStats(
-            episodesWatched: 0,
+            episodesWatched: res.episodes,
             minutesWatched: res.minutes,
             notInPlanned: res.entries,
             genres: [],
           );
           timeSpent = convertMinutes(res.minutes);
-          showEpisodes = false;
+          showGenres = false;
+        });
+        return;
+      }
+      if (database == Databases.kitsu) {
+        final res = await Kitsu().getUserStats(user.id);
+        if (!mounted) return;
+        setState(() {
+          stats = AnilistUserStats(
+            episodesWatched: res.episodes,
+            minutesWatched: res.minutes,
+            notInPlanned: res.entries,
+            genres: [],
+          );
+          timeSpent = convertMinutes(res.minutes);
           showGenres = false;
         });
         return;
@@ -58,9 +81,14 @@ class _UserStatsState extends State<UserStats> {
         timeSpent = convertMinutes(res.minutesWatched);
       });
     } catch (err) {
-      if (mounted) setState(() => unavailable = 'Could not load stats.');
+      final message = err is MalException
+          ? err.message
+          : err is KitsuException
+              ? err.message
+              : err.toString();
+      if (mounted) setState(() => unavailable = 'Could not load stats: $message');
       if (currentUserSettings?.showErrors ?? false) {
-        floatingSnackBar(err.toString());
+        floatingSnackBar(message);
       }
     }
   }

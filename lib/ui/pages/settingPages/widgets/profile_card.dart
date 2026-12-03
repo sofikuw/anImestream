@@ -10,11 +10,17 @@ class ProfileCard extends StatelessWidget {
   final VoidCallback onLogout;
   final String accountName;
 
+  /// The account this card belongs to. Stats must follow the card that was
+  /// tapped, not the default database: tapping the MAL card while AniList is
+  /// the default database used to query AniList with the MAL username.
+  final String databaseId;
+
   const ProfileCard({
     super.key,
     required this.userModal,
     required this.onLogout,
     required this.accountName,
+    required this.databaseId,
   });
 
   @override
@@ -22,7 +28,12 @@ class ProfileCard extends StatelessWidget {
     return GestureDetector(
       onTap: () {
         if (userModal != null && userModal!.id != -1) {
-          Navigator.of(context).push(MaterialPageRoute(builder: (context) => UserStats(userModal: userModal!)));
+          Navigator.of(context).push(MaterialPageRoute(
+            builder: (context) => UserStats(
+              userModal: userModal!,
+              databaseId: databaseId,
+            ),
+          ));
         }
       },
       child: ClipRRect(

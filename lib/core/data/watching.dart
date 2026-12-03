@@ -149,13 +149,9 @@ Future<int> getAnimeWatchProgress(int id, MediaStatus? status) async {
     if (storedUserData == null) {
       final box = await Hive.openBox(_boxName);
       final List<dynamic> watching = List.castFrom(box.get('watching') ?? []);
-      box.close();
-      final item = watching.where((item) => item['id'] == id).firstOrNull;
-      if (item != null) {
-        await box.close();
-        return item['watched'];
-      }
       await box.close();
+      final item = watching.where((item) => item['id'] == id).firstOrNull;
+      if (item != null) return item['watched'];
       return -1;
     }
     final list = await AnilistQueries().getUserAnimeList(storedUserData!.name, status: [status]);
