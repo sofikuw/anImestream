@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:animestream/core/commons/enums.dart';
 import 'package:animestream/core/database/database.dart';
 import 'package:animestream/core/database/kitsu/kitsu.dart';
 import 'package:animestream/core/database/kitsu/login.dart';

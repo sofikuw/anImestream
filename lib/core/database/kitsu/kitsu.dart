@@ -75,6 +75,7 @@ class Kitsu extends Database {
       type: details.type ?? summary.format ?? 'ANIME',
       duration: details.duration ?? '??',
       cover: summary.cover,
+      episodes: details.episodes ?? summary.totalEpisodes,
       rating: details.rating ?? summary.rating,
       genres: details.genres,
       recommended: _related(details.recommended),
@@ -120,6 +121,30 @@ class Kitsu extends Database {
         relationType: summary.relationType,
       );
     }).toList(growable: false);
+  }
+
+  /// Lifetime anime totals from Kitsu's public stats endpoint. Kitsu reports
+  /// time in minutes, so the stats page can use it directly.
+  Future<({int entries, int episodes, int minutes})> getUserStats(int userId) async {
+    final res = await send('GET', '/users/$userId/stats');
+    if (res.statusCode != 200) {
+      throw KitsuException(malformed(res.body), res.statusCode);
+    }
+    final json = jsonDecode(res.body);
+    final rows = json is Map ? json['data'] : null;
+    if (rows is! List) return (entries: 0, episodes: 0, minutes: 0);
+    for (final row in rows.whereType<Map>()) {
+      final attrs = row['attributes'];
+      if (attrs is! Map || attrs['kind'] != 'anime-amount-consumed') continue;
+      final data = attrs['statsData'];
+      if (data is! Map) continue;
+      return (
+        entries: (data['media'] as num?)?.toInt() ?? 0,
+        episodes: (data['units'] as num?)?.toInt() ?? 0,
+        minutes: (data['time'] as num?)?.toInt() ?? 0,
+      );
+    }
+    return (entries: 0, episodes: 0, minutes: 0);
   }
 
   /// The Kitsu user id used by the library-entry filters. Older logins stored
@@ -187,7 +212,7 @@ class Kitsu extends Database {
           ? (entryAttrs['progress'] as num).toInt()
           : null,
       totalEpisodes: totalEpisodes,
-      status: _status(entryAttrs['status']),
+      status: _entryStatus(entryAttrs['status']),
     );
   }
 
@@ -221,21 +246,11 @@ class Kitsu extends Database {
     return found;
   }
 
-  static String? _status(Object? value) {
-    switch (value?.toString()) {
-      case 'current':
-        return 'RELEASING';
-      case 'finished':
-        return 'FINISHED';
-      case 'tba':
-        return 'NOT_YET_RELEASED';
-      case 'unreleased':
-        return 'NOT_YET_RELEASED';
-      case 'upcoming':
-        return 'NOT_YET_RELEASED';
-      default:
-        return null;
-    }
+  /// A library entry status (`current`, `completed`, ...), which is not the
+  /// airing status [_status] maps.
+  static String? _entryStatus(Object? value) {
+    final raw = value?.toString();
+    return raw == null || raw.isEmpty ? null : raw.toUpperCase();
   }
 
   static String malformed(String body) {

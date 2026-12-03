@@ -36,6 +36,7 @@ class KitsuInfo extends DatabaseInfo {
   final List<AlternateDatabaseId> alternateDatabases;
   final String? mediaListStatus;
   final int? listId;
+  final int? episodes;
 
   KitsuInfo({
     required this.title,
@@ -57,10 +58,8 @@ class KitsuInfo extends DatabaseInfo {
     this.alternateDatabases = const [],
     this.mediaListStatus,
     this.listId,
+    this.episodes,
   });
-
-  @override
-  int? get episodes => null;
 }
 
 class KitsuRelated extends DatabaseRelatedRecommendation {

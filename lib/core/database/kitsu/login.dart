@@ -26,10 +26,11 @@ class KitsuException implements Exception {
 /// Kitsu documents two different bases: resource calls live under
 /// `/api/edge` (JSON:API), while the OAuth endpoints live under `/api/oauth`.
 /// OAuth also uses a plain JSON body — sending the JSON:API content type there
-/// is rejected.
+/// is rejected. `kitsu.io` answers; `kitsu.app` is behind a Cloudflare check
+/// that rejects non-browser clients.
 class KitsuLogin extends DatabaseLogin {
-  static const String baseUrl = 'https://kitsu.app/api/edge';
-  static const String _tokenUrl = 'https://kitsu.app/api/oauth/token';
+  static const String baseUrl = 'https://kitsu.io/api/edge';
+  static const String _tokenUrl = 'https://kitsu.io/api/oauth/token';
 
   static const Map<String, String> _jsonHeaders = <String, String>{
     'Content-Type': 'application/json',
@@ -45,34 +46,9 @@ class KitsuLogin extends DatabaseLogin {
       throw KitsuException('Kitsu username or password is empty.', 0);
     }
 
-    final res = await post(
-      Uri.parse(_tokenUrl),
-      body: jsonEncode(<String, String>{
-        'grant_type': 'password',
-        'username': username,
-        'password': password,
-        if (AnimeStreamEnvironment.kitsuClientId.isNotEmpty) 'client_id': AnimeStreamEnvironment.kitsuClientId,
-        if (AnimeStreamEnvironment.kitsuClientSecret.isNotEmpty)
-          'client_secret': AnimeStreamEnvironment.kitsuClientSecret,
-      }),
-      headers: _jsonHeaders,
-    );
+    final json = await _passwordGrant(username, password);
+    await _storeTokens(json);
 
-    if (res.statusCode != 200) {
-      throw KitsuException(_messageFrom(res.body), res.statusCode);
-    }
-
-    final json = jsonDecode(res.body);
-    final token = json['access_token']?.toString() ?? '';
-    if (token.isEmpty) {
-      throw KitsuException('Kitsu returned no access token.', res.statusCode);
-    }
-
-    await storeSecureVal(SecureStorageKey.kitsuToken, token);
-    await storeSecureVal(
-      SecureStorageKey.kitsuRefreshToken,
-      json['refresh_token']?.toString(),
-    );
     // The library-entry endpoints are filtered by user id. Fetch it once here
     // so progress reads and writes do not have to guess it.
     try {
@@ -100,16 +76,53 @@ class KitsuLogin extends DatabaseLogin {
   @override
   Future<void> refreshToken() async {
     final refresh = await getSecureVal(SecureStorageKey.kitsuRefreshToken);
-    if (refresh == null || refresh.isEmpty) {
-      throw KitsuException('No Kitsu refresh token. Login again.', 401);
+    if (refresh != null && refresh.isNotEmpty) {
+      final res = await post(
+        Uri.parse(_tokenUrl),
+        body: jsonEncode(<String, String>{
+          'grant_type': 'refresh_token',
+          'refresh_token': refresh,
+          if (AnimeStreamEnvironment.kitsuClientId.isNotEmpty)
+            'client_id': AnimeStreamEnvironment.kitsuClientId,
+          if (AnimeStreamEnvironment.kitsuClientSecret.isNotEmpty)
+            'client_secret': AnimeStreamEnvironment.kitsuClientSecret,
+        }),
+        headers: _jsonHeaders,
+      );
+      if (res.statusCode == 200) {
+        await _storeTokens(jsonDecode(res.body));
+        return;
+      }
+      print('[KITSU-LOGIN]: refresh failed (${res.statusCode}), trying password');
     }
 
+    // A refresh can be refused when the app has no OAuth client registered.
+    // The saved credentials still work, so spend them instead of logging out.
+    final username = await getSecureVal(SecureStorageKey.kitsuUsername) ?? '';
+    final password = await getSecureVal(SecureStorageKey.kitsuPassword) ?? '';
+    if (username.isEmpty || password.isEmpty) {
+      throw KitsuException('Kitsu session expired. Login again.', 401);
+    }
+    await _storeTokens(await _passwordGrant(username, password));
+  }
+
+  Future<void> saveCredentials(String username, String password) async {
+    await storeSecureVal(SecureStorageKey.kitsuUsername, username);
+    await storeSecureVal(SecureStorageKey.kitsuPassword, password);
+  }
+
+  Future<Map<String, dynamic>> _passwordGrant(
+    String username,
+    String password,
+  ) async {
     final res = await post(
       Uri.parse(_tokenUrl),
       body: jsonEncode(<String, String>{
-        'grant_type': 'refresh_token',
-        'refresh_token': refresh,
-        if (AnimeStreamEnvironment.kitsuClientId.isNotEmpty) 'client_id': AnimeStreamEnvironment.kitsuClientId,
+        'grant_type': 'password',
+        'username': username,
+        'password': password,
+        if (AnimeStreamEnvironment.kitsuClientId.isNotEmpty)
+          'client_id': AnimeStreamEnvironment.kitsuClientId,
         if (AnimeStreamEnvironment.kitsuClientSecret.isNotEmpty)
           'client_secret': AnimeStreamEnvironment.kitsuClientSecret,
       }),
@@ -117,25 +130,27 @@ class KitsuLogin extends DatabaseLogin {
     );
 
     if (res.statusCode != 200) {
-      await storeSecureVal(SecureStorageKey.kitsuToken, null);
       throw KitsuException(_messageFrom(res.body), res.statusCode);
     }
-
     final json = jsonDecode(res.body);
-    final token = json['access_token']?.toString() ?? '';
-    if (token.isEmpty) {
+    if (json is! Map || (json['access_token']?.toString() ?? '').isEmpty) {
       throw KitsuException('Kitsu returned no access token.', res.statusCode);
     }
-    await storeSecureVal(SecureStorageKey.kitsuToken, token);
-    final rotated = json['refresh_token']?.toString();
-    if (rotated != null && rotated.isNotEmpty) {
-      await storeSecureVal(SecureStorageKey.kitsuRefreshToken, rotated);
-    }
+    return Map<String, dynamic>.from(json);
   }
 
-  Future<void> saveCredentials(String username, String password) async {
-    await storeSecureVal(SecureStorageKey.kitsuUsername, username);
-    await storeSecureVal(SecureStorageKey.kitsuPassword, password);
+  Future<void> _storeTokens(dynamic json) async {
+    if (json is! Map) {
+      throw KitsuException('Kitsu returned an unexpected token payload.', 200);
+    }
+    await storeSecureVal(
+      SecureStorageKey.kitsuToken,
+      json['access_token']?.toString(),
+    );
+    final refresh = json['refresh_token']?.toString();
+    if (refresh != null && refresh.isNotEmpty) {
+      await storeSecureVal(SecureStorageKey.kitsuRefreshToken, refresh);
+    }
   }
 
   Future<UserModal> getUserProfile() async {
@@ -144,24 +159,16 @@ class KitsuLogin extends DatabaseLogin {
       throw KitsuException('Not logged in to Kitsu.', 401);
     }
 
-    var res = await get(
-      Uri.parse('$baseUrl/users?filter[self]=true'),
-      headers: {
-        'Accept': 'application/vnd.api+json',
-        'Authorization': 'Bearer $token',
-      },
-    );
-
-    if (res.statusCode == 401) {
+    var res = await _profileRequest(token);
+    // An invalid token is not a 401 here: /users?filter[self] answers 200 with
+    // an empty list. Refresh once, then report the failure.
+    if (res.statusCode == 401 || _isEmptyProfile(res)) {
       await refreshToken();
       token = await getSecureVal(SecureStorageKey.kitsuToken);
-      res = await get(
-        Uri.parse('$baseUrl/users?filter[self]=true'),
-        headers: {
-          'Accept': 'application/vnd.api+json',
-          'Authorization': 'Bearer $token',
-        },
-      );
+      if (token == null || token.isEmpty) {
+        throw KitsuException('Kitsu session expired. Login again.', 401);
+      }
+      res = await _profileRequest(token);
     }
 
     if (res.statusCode != 200) {
@@ -169,9 +176,9 @@ class KitsuLogin extends DatabaseLogin {
     }
 
     final json = jsonDecode(res.body);
-    final rows = json['data'];
+    final rows = json is Map ? json['data'] : null;
     if (rows is! List || rows.isEmpty) {
-      throw KitsuException('Kitsu returned no user for this token.', 200);
+      throw KitsuException('Kitsu did not recognise this session.', 401);
     }
     final row = Map<String, dynamic>.from(rows.first as Map);
     final attrs = row['attributes'] is Map
@@ -192,6 +199,27 @@ class KitsuLogin extends DatabaseLogin {
           ? (cover['large'] ?? cover['original'])?.toString()
           : null,
     );
+  }
+
+  Future<Response> _profileRequest(String token) {
+    return get(
+      Uri.parse('$baseUrl/users?filter[self]=true'),
+      headers: <String, String>{
+        'Accept': 'application/vnd.api+json',
+        'Authorization': 'Bearer $token',
+      },
+    );
+  }
+
+  static bool _isEmptyProfile(Response res) {
+    if (res.statusCode != 200) return false;
+    try {
+      final json = jsonDecode(res.body);
+      final rows = json is Map ? json['data'] : null;
+      return rows is List && rows.isEmpty;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Kitsu answers OAuth failures with `{"error":"invalid_grant"}` or with a

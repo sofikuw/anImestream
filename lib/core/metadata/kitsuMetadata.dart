@@ -9,7 +9,7 @@ import 'package:animestream/core/network/network.dart';
 /// Kitsu needs no API key. It speaks JSON:API, so every payload arrives under
 /// `data` and the useful fields sit under `attributes`.
 class KitsuAnimeMetadata implements AnimeMetadataProvider {
-  static const String _base = 'https://kitsu.app/api/edge';
+  static const String _base = 'https://kitsu.io/api/edge';
   static const Map<String, String> _headers = <String, String>{
     'Accept': 'application/vnd.api+json',
     'Content-Type': 'application/vnd.api+json',
