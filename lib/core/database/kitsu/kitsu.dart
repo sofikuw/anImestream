@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:animestream/core/commons/enums.dart';
 import 'package:animestream/core/data/secureStorage.dart';
 import 'package:animestream/core/database/database.dart';
+import 'package:animestream/core/database/anilist/types.dart';
 import 'package:animestream/core/database/kitsu/login.dart';
 import 'package:animestream/core/database/kitsu/types.dart';
 import 'package:animestream/core/database/types.dart';
@@ -147,6 +148,99 @@ class Kitsu extends Database {
     return (entries: 0, episodes: 0, minutes: 0);
   }
 
+  /// Kitsu's library-entry status for a [MediaStatus]. The API takes its own
+  /// names (`current`, `on_hold`, ...), which are not the AniList ones.
+  static String entryStatus(MediaStatus status) {
+    switch (status) {
+      case MediaStatus.COMPLETED:
+        return 'completed';
+      case MediaStatus.CURRENT:
+        return 'current';
+      case MediaStatus.PAUSED:
+        return 'on_hold';
+      case MediaStatus.DROPPED:
+        return 'dropped';
+      case MediaStatus.PLANNING:
+        return 'planned';
+    }
+  }
+
+  /// One status of the signed-in user's anime library, most recently updated
+  /// first. Kitsu pages at 20 entries by default, so ask for a full page.
+  Future<List<UserAnimeListItem>> getUserList(
+    MediaStatus status, {
+    int limit = 100,
+  }) async {
+    final userId = await ensureUserId();
+    if (userId == null || userId.isEmpty) return const [];
+
+    final res = await send(
+      'GET',
+      '/library-entries',
+      query: <String, String>{
+        'filter[userId]': userId,
+        'filter[kind]': 'anime',
+        'filter[status]': entryStatus(status),
+        'include': 'anime',
+        'sort': '-updatedAt',
+        'page[limit]': '$limit',
+      },
+    );
+    if (res.statusCode != 200) {
+      throw KitsuException(malformed(res.body), res.statusCode);
+    }
+
+    final json = jsonDecode(res.body);
+    final rows = json is Map ? json['data'] : null;
+    if (rows is! List) return const [];
+
+    // `include=anime` sends each entry's anime once under `included`, so the
+    // published node is looked up by id instead of requesting it per row.
+    final included = json is Map ? json['included'] : null;
+    final anime = <String, Map<dynamic, dynamic>>{};
+    if (included is List) {
+      for (final row in included.whereType<Map>()) {
+        if (row['type'] == 'anime') {
+          anime[row['id']?.toString() ?? ''] = row;
+        }
+      }
+    }
+
+    final items = <UserAnimeListItem>[];
+    for (final row in rows.whereType<Map>()) {
+      final attrs = row['attributes'] is Map ? row['attributes'] as Map : const {};
+      final relationships = row['relationships'];
+      final animeRef = relationships is Map && relationships['anime'] is Map
+          ? (relationships['anime'] as Map)['data']
+          : null;
+      final animeId = animeRef is Map ? animeRef['id']?.toString() ?? '' : '';
+      final nodeAttrs = anime[animeId]?['attributes'] is Map
+          ? anime[animeId]!['attributes'] as Map
+          : const {};
+      final id = int.tryParse(animeId);
+      if (id == null) continue;
+
+      final titles = nodeAttrs['titles'] is Map ? nodeAttrs['titles'] as Map : const {};
+      final poster = nodeAttrs['posterImage'] is Map ? nodeAttrs['posterImage'] as Map : const {};
+      final ratingTwenty = (attrs['ratingTwenty'] as num?)?.toDouble();
+
+      items.add(UserAnimeListItem(
+        id: id,
+        title: <String, String?>{
+          'english': titles['en']?.toString(),
+          'romaji': nodeAttrs['canonicalTitle']?.toString(),
+          'native': titles['ja_jp']?.toString(),
+        },
+        coverImage: (poster['medium'] ?? poster['small'] ?? '').toString(),
+        watchProgress: (attrs['progress'] as num?)?.toInt(),
+        // Kitsu rates out of 20; the app shows a 10-point scale everywhere.
+        rating: ratingTwenty == null ? null : ratingTwenty / 2,
+        episodes: (nodeAttrs['episodeCount'] as num?)?.toInt(),
+      ));
+    }
+    return items;
+  }
+
   /// The Kitsu user id used by the library-entry filters. Older logins stored
   /// only the token, so recover the id once from the profile endpoint.
   static Future<String?> ensureUserId() async {
@@ -246,11 +340,26 @@ class Kitsu extends Database {
     return found;
   }
 
-  /// A library entry status (`current`, `completed`, ...), which is not the
-  /// airing status [_status] maps.
+  /// A library entry status (`current`, `planned`, ...), which is not the
+  /// airing status `_status` maps. Normalised to the names `assignItemEnum`
+  /// reads back, so a Kitsu entry maps to the same [MediaStatus] as AniList.
   static String? _entryStatus(Object? value) {
     final raw = value?.toString();
-    return raw == null || raw.isEmpty ? null : raw.toUpperCase();
+    if (raw == null || raw.isEmpty) return null;
+    switch (raw) {
+      case 'current':
+        return 'CURRENT';
+      case 'planned':
+        return 'PLANNING';
+      case 'completed':
+        return 'COMPLETED';
+      case 'on_hold':
+        return 'PAUSED';
+      case 'dropped':
+        return 'DROPPED';
+      default:
+        return raw.toUpperCase();
+    }
   }
 
   static String malformed(String body) {

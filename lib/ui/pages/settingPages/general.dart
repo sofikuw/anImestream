@@ -4,9 +4,11 @@ import 'package:animestream/core/app/runtimeDatas.dart';
 import 'package:animestream/core/data/preferences.dart';
 import 'package:animestream/core/data/settings.dart';
 import 'package:animestream/core/data/types.dart';
+import 'package:animestream/core/database/account.dart';
 import 'package:animestream/core/database/database.dart';
 import 'package:animestream/core/anime/providers/providerDetails.dart';
 import 'package:animestream/core/manga/javascriptMangaProvider.dart';
+import 'package:animestream/ui/models/snackBar.dart';
 import 'package:animestream/ui/models/sources.dart';
 import 'package:animestream/ui/models/widgets/clickableItem.dart';
 import 'package:animestream/ui/models/widgets/toggleItem.dart';
@@ -114,20 +116,22 @@ class _GeneralSettingState extends State<GeneralSetting> {
                         setState(() {});
                       },
                     ),
-                    if (kDebugMode)
-                      ClickableItem(
-                        onTap: () {
-                          showModalBottomSheet(
-                            context: context,
-                            showDragHandle: true,
-                            isScrollControlled: true,
-                            builder: (context) => _databaseSheet(context),
-                          );
-                        },
-                        label: "Default database",
-                        description: (currentUserSettings?.database?.name ?? Databases.anilist.name),
-                        suffixIcon: Icon(Icons.arrow_drop_down),
-                      ),
+                    // Always shown: choosing Kitsu or MAL as the list
+                    // database is the whole point, and it used to be reachable
+                    // in debug builds only.
+                    ClickableItem(
+                      onTap: () {
+                        showModalBottomSheet(
+                          context: context,
+                          showDragHandle: true,
+                          isScrollControlled: true,
+                          builder: (context) => _databaseSheet(context),
+                        );
+                      },
+                      label: "Default database",
+                      description: (currentUserSettings?.database?.name ?? Databases.anilist.name),
+                      suffixIcon: Icon(Icons.arrow_drop_down),
+                    ),
                     ClickableItem(
                       onTap: () {
                         showModalBottomSheet(
@@ -259,6 +263,12 @@ class _GeneralSettingState extends State<GeneralSetting> {
                             borderRadius: BorderRadius.circular(20),
                             onTap: () async {
                               await writeSettings(SettingsModal(database: database));
+                              // Choosing a list database without a token is
+                              // allowed, but nothing would sync; say so.
+                              if (!(await hasAccount(database))) {
+                                floatingSnackBar(
+                                    "Log in to ${database.name} in Settings -> Account to sync your list.");
+                              }
                               setState(() {});
                               setcState(() {});
                             },

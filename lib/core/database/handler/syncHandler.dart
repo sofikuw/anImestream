@@ -4,7 +4,17 @@ import 'package:animestream/core/database/anilist/mutations.dart';
 import 'package:animestream/core/database/database.dart';
 import 'package:animestream/core/database/mal/mutations.dart';
 import 'package:animestream/core/database/kitsu/mutations.dart';
+import 'package:animestream/core/database/kitsu/types.dart';
 import 'package:animestream/core/database/types.dart';
+
+/// What a list update actually did, for callers that must not claim a save
+/// happened when the server rejected it.
+class SyncResult extends DatabaseMutationResult {
+  final bool success;
+  final String? error;
+
+  SyncResult({required this.success, this.error});
+}
 
 class SyncHandler extends DatabaseMutation {
   @override
@@ -24,15 +34,26 @@ class SyncHandler extends DatabaseMutation {
     final activedb = getActiveDatabase();
     final activeDbInstance = getDatabaseMutationInstance(activedb);
 
-    //sync with the active database first
-    activeDbInstance
-        .mutateAnimeList(id: id, status: status, previousStatus: previousStatus, progress: progress)
-        .then((val) => print("[SYNC HANDLER]: Synced ${activedb.name}"))
-        .catchError((e, st) {
+    // Sync with the active database first, awaited so a caller can tell a
+    // rejected write from a saved one. Failures are reported, not thrown:
+    // watching an episode must not crash because a sync failed.
+    try {
+      final result = await activeDbInstance
+          .mutateAnimeList(id: id, status: status, previousStatus: previousStatus, progress: progress);
+      // Kitsu answers a rejected write with success:false instead of throwing,
+      // and returns null when there is no token at all.
+      if (result is KitsuMutationResult && !result.success) {
+        return SyncResult(success: false, error: result.error ?? 'Kitsu rejected the list update.');
+      }
+      if (result == null) {
+        return SyncResult(success: false, error: 'Not logged in to ${activedb.name}.');
+      }
+      print("[SYNC HANDLER]: Synced ${activedb.name}");
+    } catch (e, st) {
       print(e);
       print(st.toString());
-      return null;
-    });
+      return SyncResult(success: false, error: e.toString());
+    }
 
     //sync with other databases
     otherIds?.forEach((it) {
@@ -52,7 +73,7 @@ class SyncHandler extends DatabaseMutation {
       }
     });
 
-    return null;
+    return SyncResult(success: true);
   }
 
   /// Manga reading progress, which has exactly one destination: AniList.

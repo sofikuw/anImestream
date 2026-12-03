@@ -11,6 +11,7 @@ import 'package:animestream/core/data/preferences.dart';
 import 'package:animestream/core/data/types.dart';
 import 'package:animestream/core/data/watching.dart';
 import 'package:animestream/core/database/anilist/login.dart';
+import 'package:animestream/core/database/account.dart';
 import 'package:animestream/core/database/database.dart';
 import 'package:animestream/core/database/handler/handler.dart';
 import 'package:animestream/core/database/kitsu/kitsu.dart';
@@ -257,8 +258,11 @@ class InfoProvider extends ChangeNotifier {
       }
       final item = await getAnimeWatchProgress(id, _mediaListStatus);
       if (_disposed) return;
-      _watched = item == -1 ? 0 : item;
-      _started = item != -1;
+      _watched = item.progress == -1 ? 0 : item.progress;
+      _started = item.progress != -1;
+      // Kitsu and MAL return their own list status; keep the page in sync so
+      // saving progress does not overwrite an untracked guess.
+      if (item.status != null) _mediaListStatus = item.status;
 
       final supposedPageIndex = watched ~/ 25; //index increases when the episodes are >24
 
@@ -285,6 +289,10 @@ class InfoProvider extends ChangeNotifier {
       // writing a synthetic negative id into the user's AniList list.
       _loggedIn = false;
       _mediaListStatus = null;
+    } else {
+      // The active list database decides, not AniList: a Kitsu or MAL login can
+      // edit its list here the same way an AniList login can.
+      _loggedIn = await hasAccount();
     }
 
     final s = _altDatabases.toSet();
@@ -294,7 +302,6 @@ class InfoProvider extends ChangeNotifier {
       if (!isFallback &&
           currentUserSettings?.database == Databases.anilist &&
           await AniListLogin().isAnilistLoggedIn()) {
-        _loggedIn = true;
         // Kitsu records a mapping for AniList entries, which gives the MAL id
         // that list sync needs.
         alternateFuture = () async {

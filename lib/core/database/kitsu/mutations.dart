@@ -26,7 +26,7 @@ class KitsuMutation extends DatabaseMutation {
 
     final attributes = <String, dynamic>{
       if (progress != null) 'progress': progress,
-      if (status != null) 'status': _status(status),
+      if (status != null) 'status': Kitsu.entryStatus(status),
     };
 
     final existing = await Kitsu.libraryEntry(id);
@@ -40,7 +40,11 @@ class KitsuMutation extends DatabaseMutation {
         body: jsonEncode(<String, dynamic>{
           'data': <String, dynamic>{
             'id': entryId,
-            'type': 'library-entries',
+            // Kitsu is a jsonapi-resources server: the request type must match
+            // the resource type exactly, which is camelCase `libraryEntries`.
+            // A kebab-case type fails the server's type check, so the write is
+            // rejected and progress never reaches the list.
+            'type': 'libraryEntries',
             'attributes': attributes,
           },
         }),
@@ -52,7 +56,7 @@ class KitsuMutation extends DatabaseMutation {
         write: true,
         body: jsonEncode(<String, dynamic>{
           'data': <String, dynamic>{
-            'type': 'library-entries',
+            'type': 'libraryEntries',
             'attributes': attributes,
             'relationships': <String, dynamic>{
               'user': <String, dynamic>{
@@ -73,7 +77,12 @@ class KitsuMutation extends DatabaseMutation {
         error: 'Kitsu ${res.statusCode}: ${Kitsu.malformed(res.body)}',
       );
     }
-    return KitsuMutationResult(success: true, data: jsonDecode(res.body));
+    // A write can succeed with an empty body; it is not a failure.
+    dynamic data;
+    try {
+      data = jsonDecode(res.body);
+    } catch (_) {}
+    return KitsuMutationResult(success: true, data: data);
   }
 
   @override
@@ -91,21 +100,6 @@ class KitsuMutation extends DatabaseMutation {
       throw KitsuException(Kitsu.malformed(res.body), res.statusCode);
     }
     return KitsuMutationResult(success: true);
-  }
-
-  static String _status(MediaStatus status) {
-    switch (status) {
-      case MediaStatus.COMPLETED:
-        return 'completed';
-      case MediaStatus.CURRENT:
-        return 'current';
-      case MediaStatus.PAUSED:
-        return 'on_hold';
-      case MediaStatus.DROPPED:
-        return 'dropped';
-      case MediaStatus.PLANNING:
-        return 'planned';
-    }
   }
 }
 

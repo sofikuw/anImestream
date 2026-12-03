@@ -1,4 +1,5 @@
 import 'package:animestream/core/app/runtimeDatas.dart';
+import 'package:animestream/core/database/database.dart';
 import 'package:animestream/ui/models/bottomSheets/mediaListStatus.dart';
 import 'package:animestream/ui/models/providers/infoProvider.dart';
 import 'package:animestream/ui/models/snackBar.dart';
@@ -62,7 +63,7 @@ class CommonInfo extends StatelessWidget {
                       child: _button(
                         onClick: () {
                           if (!provider.loggedIn) {
-                            return floatingSnackBar("Login to anilist!");
+                            return floatingSnackBar("Login to ${(currentUserSettings?.database ?? Databases.anilist).name}!");
                           }
                           showDialog(
                             context: context,
@@ -91,7 +92,7 @@ class CommonInfo extends StatelessWidget {
                     _button(
                       onClick: () {
                         if (!provider.loggedIn) {
-                          return floatingSnackBar("Login to anilist!");
+                          return floatingSnackBar("Login to ${(currentUserSettings?.database ?? Databases.anilist).name}!");
                         }
                         showDialog(
                           context: context,

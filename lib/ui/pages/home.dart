@@ -9,7 +9,9 @@ import 'package:flutter/material.dart';
 import 'package:animestream/core/app/runtimeDatas.dart';
 import 'package:animestream/core/commons/types.dart';
 import 'package:animestream/core/data/watching.dart';
+import 'package:animestream/core/database/account.dart';
 import 'package:animestream/core/database/anilist/types.dart';
+import 'package:animestream/core/database/database.dart';
 import 'package:animestream/ui/models/widgets/cards.dart';
 import 'package:animestream/ui/models/widgets/header.dart';
 import 'package:animestream/ui/models/snackBar.dart';
@@ -123,7 +125,7 @@ class _HomeState extends State<Home> {
                       }),
                       AnimatedSwitcher(
                         duration: Duration(milliseconds: 400),
-                        child: storedUserData != null
+                        child: widget.mainNavProvider.userProfile != null
                             ? Align(
                                 alignment: Alignment.center,
                                 child: Container(
@@ -266,6 +268,11 @@ class _HomeState extends State<Home> {
     );
   }
 
+  /// The name AniList needs for its list queries. Other databases read their
+  /// own list from the token, so they must not send one.
+  String? get _listUserName =>
+      activeDatabase == Databases.anilist ? widget.mainNavProvider.userProfile?.name : null;
+
   _listButton() {
     return Expanded(
       flex: 4,
@@ -281,7 +288,7 @@ class _HomeState extends State<Home> {
           ),
           onPressed: () => Navigator.of(context)
               .push(MaterialPageRoute(builder: (context) => AnimeLists()))
-              .then((val) => getLists(userName: storedUserData?.name)),
+              .then((val) => getLists(userName: _listUserName)),
           child: Container(
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -311,6 +318,7 @@ class _HomeState extends State<Home> {
   }
 
   Widget _accountCard() {
+    final profile = widget.mainNavProvider.userProfile!;
     return Expanded(
       flex: 6,
       child: Material(
@@ -322,7 +330,7 @@ class _HomeState extends State<Home> {
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute(
               builder: (context) =>
-                  UserStats(userModal: storedUserData!, databaseId: 'anilist'),
+                  UserStats(userModal: profile, databaseId: activeDatabase.name),
             ),
           ),
           child: Container(
@@ -333,14 +341,14 @@ class _HomeState extends State<Home> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 CircleAvatar(
-                  backgroundImage: storedUserData!.avatar != null
-                      ? NetworkImage(storedUserData!.avatar!)
+                  backgroundImage: profile.avatar != null
+                      ? NetworkImage(profile.avatar!)
                       : AssetImage('lib/assets/images/chisato_AI.jpg') as ImageProvider,
                 ),
                 Padding(
                   padding: EdgeInsets.only(left: 10),
                   child: Text(
-                    storedUserData!.name,
+                    profile.name,
                     style: TextStyle(
                         fontFamily: "Poppins",
                         fontSize: 16,
@@ -510,7 +518,7 @@ class _HomeState extends State<Home> {
                                   routeId: item.id,
                                   isAnime: item.contentType != 'manga',
                                   openTo: openTo,
-                                  afterNavigation: () => getLists(userName: storedUserData?.name)),
+                                  afterNavigation: () => getLists(userName: _listUserName)),
                             );
                           })
 

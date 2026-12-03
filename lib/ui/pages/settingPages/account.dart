@@ -5,6 +5,7 @@ import 'package:animestream/core/commons/enums.dart';
 import 'package:animestream/core/data/secureStorage.dart';
 import 'package:animestream/core/data/settings.dart';
 import 'package:animestream/core/data/types.dart';
+import 'package:animestream/core/database/account.dart';
 import 'package:animestream/core/database/anilist/anilist.dart';
 import 'package:animestream/core/database/anilist/login.dart';
 import 'package:animestream/core/database/anilist/types.dart';
@@ -198,7 +199,10 @@ class _AccountSettingState extends State<AccountSetting> {
       }
 
       if (logged) {
-        floatingSnackBar("Login successful!");
+        // Logging in is how you choose the list to keep: make this the active
+        // database so progress is written here. Changeable in Settings.
+        await useDatabase(db);
+        floatingSnackBar("Login successful! Using ${db.name}.");
         if (mounted) {
           Provider.of<AppProvider>(context, listen: false).justRefresh();
           Navigator.pushReplacement(

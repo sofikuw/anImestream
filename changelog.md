@@ -7,15 +7,51 @@ the release workflow creates.
 This file was created empty upstream, so the history below starts here rather
 than pretending to cover the fork's earlier life. That history is in the git log.
 
+## [1.2.11] - 2026-12-03
+
+### Fixed
+- **Kitsu progress was silently rejected.** The list update sent the
+  JSON:API resource type `library-entries`, but Kitsu is a
+  `jsonapi-resources` server whose type is `libraryEntries`; its own type
+  check rejected every `PATCH`/`POST`, so watching an episode never reached
+  your Kitsu list. Requests now send `libraryEntries`, a write with an empty
+  body no longer counts as a failure, and a rejected write surfaces as
+  `success: false` rather than being dropped.
+- **A rejected list update no longer claims it was saved.** The update sheet
+  used to always say "The list has been updated!", and a Kitsu or MAL write
+  that failed was swallowed. Failures are now reported with the server's
+  reason, and an unknown status is no longer sent as `PLANNING`, which could
+  reset a tracked anime back to planned when saving progress.
+- **Progress saving could not be reached.** Logging in to Kitsu or MAL did
+  not make it your list database, and **Default database** was only shown in
+  debug builds, so in a release build there was no way to choose. Choosing a
+  database without logging in says so.
+
+### Added
+- **Kitsu and MAL home page.** Home shows your profile card and **Lists** for
+  the active database, not only AniList, and **From Your Planned** reads your
+  Kitsu or MAL planned list. Continue Watching merges your Kitsu/MAL
+  *watching* list with local history, and AniList is only read when AniList is
+  the active list.
+- **Kitsu and MAL list editing.** The list-status button on an anime no longer
+  requires an AniList login; it reads back your Kitsu or MAL status.
+- **Kitsu and MAL Lists page.** The full list page reads your Kitsu or MAL
+  list in all four statuses, instead of crashing on an AniList-only lookup,
+  and shows an error instead of spinning forever.
+- **Logging in selects that service.** A successful Kitsu or MAL login makes
+  it your active list database; it can be changed back in **Settings →
+  General → Default database**.
+
 ## [1.2.10] - 2026-12-03
 
 ### Added
 - **Kitsu login.** **Settings → Account** now asks for a Kitsu email or profile
   slug and password, stores the access and refresh tokens, and shows the
   profile card once signed in.
-- **Kitsu progress and stats.** Watching an episode writes the real
-  `library-entries` progress to Kitsu, opening an anime reads it back, and
-  tapping the Kitsu card shows lifetime episodes and hours.
+- **Kitsu progress and stats.** Watching an episode writes progress to
+  Kitsu, opening an anime reads it back, and
+  tapping the Kitsu card shows lifetime episodes and hours. (The write was
+  rejected in practice; see 1.2.11.)
 - **MAL stats from the account card.** Tapping the MAL card reads the signed-in
   user's own `/@me` stats instead of querying whichever database happened to be
   the default.

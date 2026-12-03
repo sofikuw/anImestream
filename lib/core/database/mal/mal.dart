@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:animestream/core/commons/enums.dart';
 import 'package:animestream/core/data/secureStorage.dart';
+import 'package:animestream/core/database/anilist/types.dart';
 import 'package:animestream/core/database/database.dart';
 import 'package:animestream/core/database/mal/login.dart';
 import 'package:animestream/core/database/mal/types.dart';
@@ -102,6 +103,68 @@ class MAL extends Database {
     }
     throw firstError ??
         MalException('MAL did not return stats for $userName', 0);
+  }
+
+  /// One status of the signed-in user's anime list.
+  ///
+  /// `/users/@me` reads the token's own account, so this cannot fall out of
+  /// sync with the login; the `fields` list is the smallest set the list rail
+  /// and the lists page draw.
+  Future<List<UserAnimeListItem>> getUserList(
+    MediaStatus status, {
+    int limit = 100,
+  }) async {
+    final res = await fetch(
+      'https://api.myanimelist.net/v2/users/@me/animelist'
+      '?fields=list_status,alternative_titles,main_picture,num_episodes'
+      '&limit=$limit&nsfw=true'
+      '&status=${_listStatus(status)}&sort=list_updated_at',
+    );
+    final json = jsonDecode(res);
+    final rows = json is Map ? json['data'] : null;
+    if (rows is! List) return const [];
+
+    final items = <UserAnimeListItem>[];
+    for (final row in rows.whereType<Map>()) {
+      final node = row['node'];
+      if (node is! Map) continue;
+      final id = (node['id'] as num?)?.toInt();
+      if (id == null) continue;
+      final alternatives = node['alternative_titles'] is Map
+          ? node['alternative_titles'] as Map
+          : const {};
+      final picture = node['main_picture'] is Map ? node['main_picture'] as Map : const {};
+      final list = row['list_status'] is Map ? row['list_status'] as Map : const {};
+
+      items.add(UserAnimeListItem(
+        id: id,
+        title: <String, String?>{
+          'english': alternatives['en']?.toString(),
+          'romaji': node['title']?.toString(),
+          'native': alternatives['ja']?.toString(),
+        },
+        coverImage: (picture['medium'] ?? picture['large'] ?? '').toString(),
+        watchProgress: (list['num_episodes_watched'] as num?)?.toInt(),
+        rating: (list['score'] as num?)?.toDouble(),
+        episodes: (node['num_episodes'] as num?)?.toInt(),
+      ));
+    }
+    return items;
+  }
+
+  static String _listStatus(MediaStatus status) {
+    switch (status) {
+      case MediaStatus.COMPLETED:
+        return 'completed';
+      case MediaStatus.CURRENT:
+        return 'watching';
+      case MediaStatus.PAUSED:
+        return 'on_hold';
+      case MediaStatus.DROPPED:
+        return 'dropped';
+      case MediaStatus.PLANNING:
+        return 'plan_to_watch';
+    }
   }
 
   Future<String> fetch(String url,

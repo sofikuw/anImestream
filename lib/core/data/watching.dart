@@ -3,6 +3,7 @@ import "package:hive/hive.dart";
 import "package:animestream/core/app/logging.dart";
 import "package:animestream/core/app/runtimeDatas.dart";
 import "package:animestream/core/commons/enums/hiveEnums.dart";
+import "package:animestream/core/database/account.dart";
 import "package:animestream/core/database/anilist/login.dart";
 import "package:animestream/core/database/anilist/queries.dart";
 import "package:animestream/core/database/anilist/types.dart";
@@ -12,6 +13,7 @@ import "package:animestream/core/database/kitsu/kitsu.dart";
 import "package:animestream/core/database/mal/mal.dart";
 import "package:animestream/core/database/types.dart";
 import "package:animestream/core/commons/enums.dart";
+import "package:animestream/core/commons/utils.dart";
 
 final String _boxName = HiveBox.animestream.boxName;
 
@@ -90,13 +92,26 @@ Future<void> updateWatching(int? id, String title, int watched, List<AlternateDa
 
 Future<List<UserAnimeListItem>> getWatchedList({String? userName}) async {
   final List<UserAnimeListItem> recentlyWatched = [];
-  final loggedIn = await AniListLogin().isAnilistLoggedIn();
-  if (loggedIn) {
-    if (userName == null) throw Exception("ERR_USERNAME_IS_NULL");
-    List<UserAnimeList> watchedList = await AnilistQueries().getUserAnimeList(userName, status: [MediaStatus.CURRENT]);
-    if (watchedList.isNotEmpty) {
-      // reversing it to get the last updated item first :)
-      recentlyWatched.addAll(watchedList[0].list.reversed);
+  final activeDb = activeDatabase;
+
+  if (activeDb == Databases.anilist) {
+    final loggedIn = await AniListLogin().isAnilistLoggedIn();
+    if (loggedIn) {
+      if (userName == null) throw Exception("ERR_USERNAME_IS_NULL");
+      List<UserAnimeList> watchedList = await AnilistQueries().getUserAnimeList(userName, status: [MediaStatus.CURRENT]);
+      if (watchedList.isNotEmpty) {
+        // reversing it to get the last updated item first :)
+        recentlyWatched.addAll(watchedList[0].list.reversed);
+      }
+    }
+  } else if (await hasAccount(activeDb)) {
+    // Kitsu and MAL keep the list on their side, so read their "watching"
+    // status exactly like AniList's above. Local rows still merge in below,
+    // which covers an offline session and freshly played episodes.
+    try {
+      recentlyWatched.addAll(await accountAnimeList(MediaStatus.CURRENT, limit: 30));
+    } catch (err) {
+      Logs.app.log("continue watching read for ${activeDb.name} failed: $err");
     }
   }
 
@@ -122,28 +137,39 @@ Future<List<UserAnimeListItem>> getWatchedList({String? userName}) async {
   return recentlyWatched;
 }
 
-/// Returns the watch progress. -1 is returned if entry doesnt exist
-Future<int> getAnimeWatchProgress(int id, MediaStatus? status) async {
+/// Watch progress and, when the active database knows it, list status.
+/// `progress` is -1 if there is no entry.
+Future<({int progress, MediaStatus? status})> getAnimeWatchProgress(int id, MediaStatus? status) async {
   // A Kitsu or MAL account keeps its list on that service, so read the number
   // from there first. Local Hive rows remain the offline fallback.
-  final activeDb = currentUserSettings?.database ?? Databases.anilist;
+  final activeDb = activeDatabase;
+  MediaStatus? remoteStatus;
+
   if (id > 0 && activeDb == Databases.kitsu) {
     try {
       final remote = await Kitsu().getAnimeWatchProgress(id);
-      if (remote.progress != null) return remote.progress!;
+      remoteStatus = assignItemEnum(remote.status);
+      if (remote.progress != null) {
+        return (progress: remote.progress!, status: remoteStatus);
+      }
     } catch (err) {
       Logs.app.log("Kitsu progress read failed for $id: $err");
     }
-  }
-  if (id > 0 && activeDb == Databases.mal) {
+  } else if (id > 0 && activeDb == Databases.mal) {
     try {
       final remote = await MAL().getAnimeWatchProgress(id);
-      if (remote.progress != null) return remote.progress!;
+      remoteStatus = _malStatus(remote.status);
+      if (remote.progress != null) {
+        return (progress: remote.progress!, status: remoteStatus);
+      }
     } catch (err) {
       Logs.app.log("MAL progress read failed for $id: $err");
     }
   }
-  if (await AniListLogin().isAnilistLoggedIn() && status != null) {
+
+  // AniList is only consulted when it is the active list; a Kitsu or MAL
+  // account must not read its own progress off another service.
+  if (activeDb == Databases.anilist && await AniListLogin().isAnilistLoggedIn() && status != null) {
     // If storedUserData isn't populated yet (e.g. fresh login), fall back to
     // the local Hive cache so the user doesn't lose their progress.
     if (storedUserData == null) {
@@ -151,15 +177,15 @@ Future<int> getAnimeWatchProgress(int id, MediaStatus? status) async {
       final List<dynamic> watching = List.castFrom(box.get('watching') ?? []);
       await box.close();
       final item = watching.where((item) => item['id'] == id).firstOrNull;
-      if (item != null) return item['watched'];
-      return -1;
+      if (item != null) return (progress: (item['watched'] as num?)?.toInt() ?? -1, status: null);
+      return (progress: -1, status: null);
     }
     final list = await AnilistQueries().getUserAnimeList(storedUserData!.name, status: [status]);
     if (list.isEmpty) {
       throw Exception("ERR_${status.name.toUpperCase()}_LIST_IS_EMPTY");
     } else {
       final item = list[0].list.where((item) => item.id == id).firstOrNull;
-      return item?.watchProgress ?? -1;
+      return (progress: item?.watchProgress ?? -1, status: null);
     }
   } else {
     final box = await Hive.openBox(_boxName);
@@ -167,10 +193,28 @@ Future<int> getAnimeWatchProgress(int id, MediaStatus? status) async {
     final item = watching.where((item) => item['id'] == id).firstOrNull;
     await box.close();
     if (item != null) {
-      return item['watched'];
+      return (progress: (item['watched'] as num?)?.toInt() ?? -1, status: remoteStatus);
     }
   }
-  return -1;
+  return (progress: -1, status: remoteStatus);
+}
+
+/// MAL's `my_list_status.status` -> [MediaStatus].
+MediaStatus? _malStatus(String? value) {
+  switch (value) {
+    case 'watching':
+      return MediaStatus.CURRENT;
+    case 'completed':
+      return MediaStatus.COMPLETED;
+    case 'on_hold':
+      return MediaStatus.PAUSED;
+    case 'dropped':
+      return MediaStatus.DROPPED;
+    case 'plan_to_watch':
+      return MediaStatus.PLANNING;
+    default:
+      return null;
+  }
 }
 
 Future<void> removeWatching(int id) async {

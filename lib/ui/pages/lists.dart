@@ -3,8 +3,9 @@ import 'dart:io';
 import 'package:animestream/core/app/logging.dart';
 import 'package:animestream/core/app/runtimeDatas.dart';
 import 'package:animestream/core/commons/enums.dart';
-import 'package:animestream/core/database/anilist/queries.dart';
+import 'package:animestream/core/database/account.dart';
 import 'package:animestream/core/database/anilist/types.dart';
+import 'package:animestream/core/database/database.dart';
 import 'package:animestream/ui/models/widgets/bottomBar.dart';
 import 'package:animestream/ui/models/widgets/cards.dart';
 import 'package:animestream/ui/models/widgets/cards/animeCard.dart';
@@ -22,9 +23,9 @@ class AnimeLists extends StatefulWidget {
 class _AnimeListsState extends State<AnimeLists> with TickerProviderStateMixin {
   @override
   void initState() {
+    super.initState();
     tabController = TabController(length: 4, vsync: this);
     getAnimeList();
-    super.initState();
   }
 
   List<AnimeCard> watchingList = [];
@@ -116,14 +117,72 @@ class _AnimeListsState extends State<AnimeLists> with TickerProviderStateMixin {
     });
   }
 
+  /// The signed-in account's display name, for the page title.
+  String? accountName;
+
+  /// Set when the active database's list could not be read, so the page shows
+  /// the reason instead of spinning forever.
+  String? loadError;
+
   Future<void> getAnimeList() async {
-    final list = await AnilistQueries().getUserAnimeList(storedUserData!.name);
-    if (list.isEmpty) throw new Exception("List is empty lil bro!");
-    rawAnimeList = list;
-    sort(SortType.RecentlyUpdated);
-    setState(() {
-      dataLoaded = true;
-    });
+    if (mounted) loadError = null;
+
+    try {
+      accountName = (await accountProfile()).name;
+    } catch (err) {
+      Logs.app.log("lists: profile lookup failed: $err");
+    }
+
+    try {
+      final statuses = listStatuses;
+      final lists = await Future.wait(
+        statuses.map((status) => accountAnimeList(status)),
+      );
+      rawAnimeList = [
+        for (var i = 0; i < statuses.length; i++)
+          UserAnimeList(
+            name: _statusName(statuses[i]),
+            status: statuses[i].name,
+            // AniList answers oldest-first; Kitsu and MAL already answer most
+            // recently updated first, which is the order the page wants.
+            list: activeDatabase == Databases.anilist
+                ? lists[i].reversed.toList()
+                : lists[i],
+          ),
+      ];
+      if (rawAnimeList.every((element) => element.list.isEmpty)) {
+        throw Exception("This account's list is empty.");
+      }
+      injectToCorrespondingList(rawAnimeList);
+      if (mounted) {
+        setState(() {
+          loadError = null;
+          dataLoaded = true;
+        });
+      }
+    } catch (err) {
+      Logs.app.log("lists: could not read ${activeDatabase.name}: $err");
+      if (mounted) {
+        setState(() {
+          loadError = "Couldn't load your ${activeDatabase.name} list. $err";
+        });
+      }
+    }
+  }
+
+  static String _statusName(MediaStatus status) {
+    switch (status) {
+      case MediaStatus.CURRENT:
+        return "Watching";
+      case MediaStatus.PLANNING:
+        return "Planning";
+      case MediaStatus.DROPPED:
+        return "Dropped";
+      case MediaStatus.COMPLETED:
+        return "Completed";
+      case MediaStatus.PAUSED:
+        return "Paused";
+    }
   }
 
   void sort(SortType type) {
@@ -145,7 +204,7 @@ class _AnimeListsState extends State<AnimeLists> with TickerProviderStateMixin {
 
       case SortType.RecentlyUpdated:
         return setState(() {
-          final List<UserAnimeList> recentlyUpdatedList = copyRawAnimeList(true);
+          final List<UserAnimeList> recentlyUpdatedList = copyRawAnimeList(false);
           injectToCorrespondingList(recentlyUpdatedList);
         });
       case SortType.TopRated:
@@ -211,7 +270,7 @@ class _AnimeListsState extends State<AnimeLists> with TickerProviderStateMixin {
                           Container(
                             padding: EdgeInsets.only(left: 10, right: 20),
                             child: Text(
-                              "${storedUserData?.name}'s List",
+                              "${accountName ?? storedUserData?.name ?? "Your"}'s List",
                               style: TextStyle(
                                 color: appTheme.textMainColor,
                                 fontFamily: "Rubik",
@@ -343,13 +402,24 @@ class _AnimeListsState extends State<AnimeLists> with TickerProviderStateMixin {
                   // )
                 ],
               )
-            : Center(
-                child: Container(
-                  child: AnimeStreamLoading(
-                    color: appTheme.accentColor,
+            : loadError != null
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        loadError!,
+                        style: TextStyle(color: appTheme.textSubColor, fontFamily: "NunitoSans", fontSize: 16),
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                  )
+                : Center(
+                    child: Container(
+                      child: AnimeStreamLoading(
+                        color: appTheme.accentColor,
+                      ),
+                    ),
                   ),
-                ),
-              ),
       ),
     );
   }
@@ -371,6 +441,7 @@ class _AnimeListsState extends State<AnimeLists> with TickerProviderStateMixin {
   Widget itemGrid(BuildContext context, int currentTabIndex) {
     return RefreshIndicator(
       onRefresh: () async {
+        // Keep what's on screen while re-reading; only errors clear it.
         await getAnimeList();
         Logs.app.log("refreshed lists!");
       },

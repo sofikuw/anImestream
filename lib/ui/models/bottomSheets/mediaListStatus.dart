@@ -57,9 +57,11 @@ class _MediaListStatusBottomSheetState extends State<MediaListStatusBottomSheet>
 
   String getInitialSelection() {
     if (widget.provider.mediaListStatus == null) {
-      initialSelection = itemList[0].value;
+      // Untracked, but saving a progress means you're watching it; "Planning"
+      // would silently drop a saved episode back to a not-started status.
+      initialSelection = "CURRENT";
       print("set initial to $initialSelection");
-      return itemList[0].value;
+      return initialSelection!;
     } else {
       initialSelection = widget.provider.mediaListStatus!.name;
       selectedValue = initialSelection;
@@ -389,9 +391,13 @@ class _MediaListStatusBottomSheetState extends State<MediaListStatusBottomSheet>
                             otherIds: provider.altDatabases,
                           )
                               .then((value) {
+                            // Only claim a save once the server accepted it.
+                            final saved = value is! SyncResult || value.success;
                             initialSelection = selectedValue ?? initialSelection;
                             provider.refreshListStatus(selectedValue ?? initialSelection!, progress);
-                            floatingSnackBar("The list has been updated!");
+                            floatingSnackBar(saved
+                                ? "The list has been updated!"
+                                : "Couldn't save to your list${value is SyncResult && value.error != null ? ': ${value.error}' : ''}.");
                             if (mounted) {
                               Navigator.of(context).pop();
                             }

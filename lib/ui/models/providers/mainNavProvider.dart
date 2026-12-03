@@ -7,10 +7,12 @@ import 'package:animestream/core/commons/enums/loadingState.dart';
 import 'package:animestream/core/commons/types.dart';
 import 'package:animestream/core/data/reading.dart';
 import 'package:animestream/core/data/watching.dart';
+import 'package:animestream/core/database/account.dart';
 import 'package:animestream/core/database/anilist/anilist.dart';
 import 'package:animestream/core/database/anilist/login.dart';
 import 'package:animestream/core/database/anilist/queries.dart';
 import 'package:animestream/core/database/anilist/types.dart';
+import 'package:animestream/core/database/database.dart';
 import 'package:animestream/core/manga/anilistManga.dart';
 import 'package:animestream/core/manga/types.dart';
 import 'package:animestream/ui/models/snackBar.dart';
@@ -197,42 +199,42 @@ class MainNavProvider extends ChangeNotifier {
       plannedList.state = LoadingState.error;
       return notifyListeners();
     }
-    loggedIn = await AniListLogin().isAnilistLoggedIn();
+    // The active list database decides which account Home speaks for, so a
+    // Kitsu or MAL login gets the same card and rails as an AniList one.
+    loggedIn = await hasAccount();
     if (loggedIn) {
-      AniListLogin()
-          .getUserProfile()
-          .then((user) => {
-                _userProfile = user,
-                storedUserData = user,
-                Logs.app.log("[AUTHENTICATION] ${storedUserData?.name} Login Successful"),
-                loadListsForHome(userName: user.name),
-                // loadDiscoverItems(),
-              })
-          .catchError((err) async {
-        if (err is AnilistApiException &&
-            (err.isUnauthorized || err.message.toLowerCase().contains("invalid token"))) {
-          // token is expired, invalid or has its access revoked!
-          floatingSnackBar("AniList token is invalid. Login again!");
-
-          await AniListLogin().removeToken();
-
-          loggedIn = false;
-          userProfile = null;
-        } else {
-          floatingSnackBar("couldnt load user profile");
-        }
-        loadListsForHome();
-
-        // lets let the discover page be lazy loaded
-        // loadDiscoverItems();
-
-        //return statement so that linter would shut up!
-        return <void>{};
-      });
+      _loadAccount();
     } else {
-      loadListsForHome();
+      await loadListsForHome();
       // loadDiscoverItems(); // lets let the discover page be lazy loaded
     }
+  }
+
+  /// Loads the active database's profile and then the Home rails. Kept
+  /// fire-and-forget from [init] so the page opens before the profile returns.
+  Future<void> _loadAccount() async {
+    try {
+      final user = await accountProfile();
+      _userProfile = user;
+      if (activeDatabase == Databases.anilist) storedUserData = user;
+      Logs.app.log("[AUTHENTICATION] ${user.name} Login Successful");
+    } catch (err) {
+      if (activeDatabase == Databases.anilist &&
+          err is AnilistApiException &&
+          (err.isUnauthorized || err.message.toLowerCase().contains("invalid token"))) {
+        // token is expired, invalid or has its access revoked!
+        floatingSnackBar("AniList token is invalid. Login again!");
+        await AniListLogin().removeToken();
+        loggedIn = false;
+        userProfile = null;
+      } else {
+        floatingSnackBar("couldn't load user profile");
+      }
+    }
+    await loadListsForHome();
+
+    // lets let the discover page be lazy loaded
+    // loadDiscoverItems();
   }
 
   /// Checks if the device is connected to internet
@@ -326,7 +328,7 @@ class MainNavProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> loadListsForHome({String? userName}) async {
+  Future<void> loadListsForHome() async {
     // reset the error state
     currentlyAiring.state = LoadingState.loading;
     recentlyWatched.state = LoadingState.loading;
@@ -341,7 +343,7 @@ class MainNavProvider extends ChangeNotifier {
     //get all of em data
     final futures = await Future.wait([
       // fetches "continue watching" list
-      getWatchedList(userName: userName).onError((e, st) {
+      getWatchedList().onError((e, st) {
         recentlyWatched.state = LoadingState.error;
         Logs.app.log("Error fetching watched list. $e");
         return <UserAnimeListItem>[];
@@ -354,12 +356,12 @@ class MainNavProvider extends ChangeNotifier {
         return <CurrentlyAiringResult>[];
       }),
 
-      // fetches "from your planned" list
-      if (userName != null)
-        AnilistQueries().getUserAnimeList(userName, status: [MediaStatus.PLANNING]).onError((e, st) {
+      // fetches "from your planned" list from whichever account is active
+      if (loggedIn)
+        accountAnimeList(MediaStatus.PLANNING).onError((e, st) {
           plannedList.state = LoadingState.error;
           Logs.app.log("Error fetching planned list. $e");
-          return <UserAnimeList>[];
+          return <UserAnimeListItem>[];
         }),
     ]);
 
@@ -404,16 +406,15 @@ class MainNavProvider extends ChangeNotifier {
       currentlyAiring.state = LoadingState.loaded;
     });
 
-    if (userName != null) {
-      List<UserAnimeList> pl = futures[2] as List<UserAnimeList>;
+    if (loggedIn) {
+      List<UserAnimeListItem> pl = (futures.length > 2 ? futures[2] : const <UserAnimeListItem>[]) as List<UserAnimeListItem>;
       if (pl.isEmpty) {
         notifyListeners();
         return;
       }
+      pl = pl.take(25).toList();
       plannedList.items = [];
-      List<UserAnimeListItem> itemList = pl[0].list;
-      if (itemList.length > 25) itemList = itemList.sublist(0, 25);
-      itemList.forEach((item) {
+      pl.forEach((item) {
         plannedList.items.add(HomePageList(
           coverImage: item.coverImage,
           rating: item.rating,
@@ -429,7 +430,7 @@ class MainNavProvider extends ChangeNotifier {
     // I think its safe to assume that if all three lists errored out, then Anilist must be down. Unless... user is offline
     if (recentlyWatched.state.isError &&
         currentlyAiring.state.isError &&
-        (userName != null ? plannedList.state.isError : false)) {
+        (loggedIn ? plannedList.state.isError : false)) {
       if (currentUserSettings?.showErrors ?? false)
         floatingSnackBar("Couldn't load home data. Is Anilist down?", waitForPreviousToFinish: true);
     }
@@ -599,19 +600,23 @@ class MainNavProvider extends ChangeNotifier {
     }
 
     // yes a bit expensive... we could check the userProfile nullability first. but meh
-    loggedIn = await AniListLogin().isAnilistLoggedIn();
+    loggedIn = await hasAccount();
     if (loggedIn && userProfile == null) {
       //load the userprofile and list if the user just signed in!
-      userProfile = await AniListLogin().getUserProfile();
-      storedUserData = userProfile;
-      Logs.app.log("[AUTHENTICATION] ${storedUserData?.name} Login Successful");
-      await loadListsForHome(userName: userProfile!.name);
+      try {
+        userProfile = await accountProfile();
+        if (activeDatabase == Databases.anilist) storedUserData = userProfile;
+        Logs.app.log("[AUTHENTICATION] ${userProfile?.name} Login Successful");
+      } catch (err) {
+        Logs.app.log("Error refreshing the account profile: $err");
+      }
+      await loadListsForHome();
     } else if (loggedIn && userProfile != null) {
       //just load the list if the user was already signed in.
       //also dont refresh the list if user just visited the settings page and were already logged in
       if (fromSettings) return;
 
-      await loadListsForHome(userName: userProfile!.name);
+      await loadListsForHome();
     } else {
       await loadListsForHome();
       userProfile = null;
