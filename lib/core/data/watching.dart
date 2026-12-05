@@ -97,11 +97,16 @@ Future<List<UserAnimeListItem>> getWatchedList({String? userName}) async {
   if (activeDb == Databases.anilist) {
     final loggedIn = await AniListLogin().isAnilistLoggedIn();
     if (loggedIn) {
-      if (userName == null) throw Exception("ERR_USERNAME_IS_NULL");
-      List<UserAnimeList> watchedList = await AnilistQueries().getUserAnimeList(userName, status: [MediaStatus.CURRENT]);
-      if (watchedList.isNotEmpty) {
-        // reversing it to get the last updated item first :)
-        recentlyWatched.addAll(watchedList[0].list.reversed);
+      // Home no longer passes the name (the active database may not be
+      // AniList), so fall back to the profile stored at login. A missing name
+      // must not fail the whole rail: the local rows below still render.
+      final name = userName ?? storedUserData?.name;
+      if (name != null) {
+        List<UserAnimeList> watchedList = await AnilistQueries().getUserAnimeList(name, status: [MediaStatus.CURRENT]);
+        if (watchedList.isNotEmpty) {
+          // reversing it to get the last updated item first :)
+          recentlyWatched.addAll(watchedList[0].list.reversed);
+        }
       }
     }
   } else if (await hasAccount(activeDb)) {

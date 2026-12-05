@@ -99,7 +99,7 @@ class _DiscoverState extends State<Discover> {
         // reset the controller on build, preventing it from causing error: "Dont use one controller for multiple SmartRefresher"
         controller: widget.mainNavProvider.discoverRefreshController = RefreshController(initialRefresh: false),
         onRefresh: () async {
-          await widget.mainNavProvider.refresh(refreshPage: 1, fromSettings: false);
+          await widget.mainNavProvider.refresh(refreshPage: 1);
         },
         header: WaterDropMaterialHeader(
           backgroundColor: appTheme.backgroundSubColor,

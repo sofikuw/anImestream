@@ -103,7 +103,7 @@ class _HomeState extends State<Home> {
         // reset the controller, to prevent error: "Dont use one controller for multiple SmartRefresher"
         controller: widget.mainNavProvider.homeRefreshController = RefreshController(initialRefresh: false),
         onRefresh: () async {
-          await widget.mainNavProvider.refresh(refreshPage: 0, fromSettings: false);
+          await widget.mainNavProvider.refresh(refreshPage: 0);
         },
         header: WaterDropMaterialHeader(
           backgroundColor: appTheme.backgroundSubColor,
@@ -120,7 +120,11 @@ class _HomeState extends State<Home> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      buildHeader("Feed", context, afterNavigation: () {
+                      buildHeader("Feed", context, afterNavigation: () async {
+                        // Returning from Settings may have signed in, signed
+                        // out, or switched the list database. Reload the account
+                        // so the profile card and rails match it.
+                        await widget.mainNavProvider.syncAccount();
                         if (mounted) setState(() {});
                       }),
                       AnimatedSwitcher(

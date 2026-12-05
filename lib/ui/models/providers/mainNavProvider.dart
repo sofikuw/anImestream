@@ -54,6 +54,11 @@ class MainNavProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Which database [userProfile] belongs to. Switching "Default database" in
+  /// Settings changes the account Home should show, so the old profile cannot
+  /// be reused just because it is not null.
+  Databases? _profileDatabase;
+
   //home items
 
   AnimeListData<HomePageList> _currentlyAiring = AnimeListData(title: "Currently Airing");
@@ -199,42 +204,95 @@ class MainNavProvider extends ChangeNotifier {
       plannedList.state = LoadingState.error;
       return notifyListeners();
     }
-    // The active list database decides which account Home speaks for, so a
-    // Kitsu or MAL login gets the same card and rails as an AniList one.
-    loggedIn = await hasAccount();
-    if (loggedIn) {
-      _loadAccount();
-    } else {
-      await loadListsForHome();
-      // loadDiscoverItems(); // lets let the discover page be lazy loaded
+    // Older builds saved a Kitsu/MAL login without making it the list database,
+    // so Home found no account at all. Repair that once per start.
+    await _adoptLoggedInDatabase();
+    await refreshAccount();
+    // loadDiscoverItems(); // lets let the discover page be lazy loaded
+  }
+
+  /// Repairs a login saved before logging in selected the list database: the
+  /// token exists, but the stored database is still AniList (or another one),
+  /// so [hasAccount] finds nothing. Only runs when the chosen database has no
+  /// token and exactly one other does, which is unambiguous.
+  Future<void> _adoptLoggedInDatabase() async {
+    if (await hasAccount()) return;
+    Databases? found;
+    for (final db in Databases.values) {
+      if (db == activeDatabase) continue;
+      if (await hasAccount(db)) {
+        // More than one candidate: leave the choice to the user.
+        if (found != null) return;
+        found = db;
+      }
+    }
+    if (found != null) await useDatabase(found);
+  }
+
+  /// Reloads Home only when the account actually changed: a login, a logout,
+  /// or a different "Default database". Returning from an unrelated settings
+  /// page must not re-fetch three network lists.
+  Future<void> syncAccount() async {
+    final signedIn = await hasAccount();
+    // The database only matters while signed in; a signed-out Home has no
+    // account card to correct.
+    final switched = signedIn && _profileDatabase != activeDatabase;
+    if (signedIn != loggedIn || switched) {
+      await refreshAccount();
     }
   }
 
-  /// Loads the active database's profile and then the Home rails. Kept
-  /// fire-and-forget from [init] so the page opens before the profile returns.
-  Future<void> _loadAccount() async {
-    try {
-      final user = await accountProfile();
-      _userProfile = user;
-      if (activeDatabase == Databases.anilist) storedUserData = user;
-      Logs.app.log("[AUTHENTICATION] ${user.name} Login Successful");
-    } catch (err) {
-      if (activeDatabase == Databases.anilist &&
-          err is AnilistApiException &&
-          (err.isUnauthorized || err.message.toLowerCase().contains("invalid token"))) {
-        // token is expired, invalid or has its access revoked!
-        floatingSnackBar("AniList token is invalid. Login again!");
-        await AniListLogin().removeToken();
-        loggedIn = false;
+  /// Reads the active database's account and reloads Home.
+  ///
+  /// Home is built once and the account can change while it is on screen: a
+  /// login, a logout, or switching "Default database" in Settings. [init] and
+  /// pull-to-refresh call this, and Home calls it when it returns from
+  /// Settings, so the profile card and rails follow the account instead of
+  /// only loading at app start.
+  Future<void> refreshAccount() async {
+    final db = activeDatabase;
+    final signedIn = await hasAccount();
+    // A profile loaded for a different database must not be shown under the
+    // new one's name, so it is re-read after a switch.
+    final stale = _userProfile == null || _profileDatabase != db;
+
+    if (!signedIn) {
+      _profileDatabase = null;
+      userProfile = null;
+      loggedIn = false;
+      await loadListsForHome();
+      return;
+    }
+
+    if (stale) {
+      try {
+        final user = await accountProfile();
+        _profileDatabase = db;
+        userProfile = user;
+        if (db == Databases.anilist) storedUserData = user;
+        Logs.app.log("[AUTHENTICATION] ${user.name} Login Successful");
+      } catch (err) {
+        if (db == Databases.anilist &&
+            err is AnilistApiException &&
+            (err.isUnauthorized || err.message.toLowerCase().contains("invalid token"))) {
+          // token is expired, invalid or has its access revoked!
+          floatingSnackBar("AniList token is invalid. Login again!");
+          await AniListLogin().removeToken();
+        } else {
+          Logs.app.log("Error loading the account profile: $err");
+          floatingSnackBar("couldn't load user profile");
+        }
+        // No card for an account that cannot be read, and no list sync either.
+        _profileDatabase = null;
         userProfile = null;
-      } else {
-        floatingSnackBar("couldn't load user profile");
+        loggedIn = false;
+        await loadListsForHome();
+        return;
       }
     }
-    await loadListsForHome();
 
-    // lets let the discover page be lazy loaded
-    // loadDiscoverItems();
+    loggedIn = true;
+    await loadListsForHome();
   }
 
   /// Checks if the device is connected to internet
@@ -386,11 +444,14 @@ class MainNavProvider extends ChangeNotifier {
         ),
       ),
     );
-    recentlyWatched.state = LoadingState.loaded;
+    // An error above must stay an error; an empty list is a normal, loaded
+    // state that the rail renders as "Nothing's here!".
+    if (!recentlyWatched.state.isError) recentlyWatched.state = LoadingState.loaded;
 
+    // This used to return early when the season list was empty, which skipped
+    // the planned list entirely: a Kitsu/MAL user with no AniList season data
+    // got no "From Your Planned" rail at all.
     final List<CurrentlyAiringResult> currentlyAiringResponse = futures[1] as List<CurrentlyAiringResult>;
-    if (currentlyAiringResponse.isEmpty) return;
-
     currentlyAiring.items = [];
     currentlyAiringResponse.forEach((item) {
       currentlyAiring.items.add(
@@ -403,16 +464,15 @@ class MainNavProvider extends ChangeNotifier {
           watchedEpisodeCount: item.watchProgress,
         ),
       );
-      currentlyAiring.state = LoadingState.loaded;
     });
+    if (!currentlyAiring.state.isError) currentlyAiring.state = LoadingState.loaded;
 
     if (loggedIn) {
-      List<UserAnimeListItem> pl = (futures.length > 2 ? futures[2] : const <UserAnimeListItem>[]) as List<UserAnimeListItem>;
-      if (pl.isEmpty) {
-        notifyListeners();
-        return;
-      }
-      pl = pl.take(25).toList();
+      final List<UserAnimeListItem> pl = ((futures.length > 2
+              ? futures[2]
+              : const <UserAnimeListItem>[]) as List<UserAnimeListItem>)
+          .take(25)
+          .toList();
       plannedList.items = [];
       pl.forEach((item) {
         plannedList.items.add(HomePageList(
@@ -424,6 +484,13 @@ class MainNavProvider extends ChangeNotifier {
           watchedEpisodeCount: item.watchProgress,
         ));
       });
+      // An empty planned list is a loaded state, not an error and not a
+      // spinner: a new account legitimately has nothing planned yet.
+      if (!plannedList.state.isError) plannedList.state = LoadingState.loaded;
+    } else {
+      // No account: the rail is not rendered, but its state must not stay on
+      // loading for a later login that reuses the provider.
+      plannedList.items = [];
       plannedList.state = LoadingState.loaded;
     }
 
@@ -581,7 +648,7 @@ class MainNavProvider extends ChangeNotifier {
   }
 
   /// refresh [0 = home, 1 = discover]
-  Future<void> refresh({required int refreshPage, bool fromSettings = false}) async {
+  Future<void> refresh({required int refreshPage}) async {
     if (refreshPage != 0 && refreshPage != 1) return;
 
     if (!(await isConnectedToInternet())) {
@@ -599,28 +666,9 @@ class MainNavProvider extends ChangeNotifier {
       return;
     }
 
-    // yes a bit expensive... we could check the userProfile nullability first. but meh
-    loggedIn = await hasAccount();
-    if (loggedIn && userProfile == null) {
-      //load the userprofile and list if the user just signed in!
-      try {
-        userProfile = await accountProfile();
-        if (activeDatabase == Databases.anilist) storedUserData = userProfile;
-        Logs.app.log("[AUTHENTICATION] ${userProfile?.name} Login Successful");
-      } catch (err) {
-        Logs.app.log("Error refreshing the account profile: $err");
-      }
-      await loadListsForHome();
-    } else if (loggedIn && userProfile != null) {
-      //just load the list if the user was already signed in.
-      //also dont refresh the list if user just visited the settings page and were already logged in
-      if (fromSettings) return;
-
-      await loadListsForHome();
-    } else {
-      await loadListsForHome();
-      userProfile = null;
-    }
+    // Re-reads the account as well as the lists, so a pull-to-refresh picks up
+    // a login, a logout or a database switch made in Settings.
+    await refreshAccount();
     homeRefreshController.refreshCompleted();
     notifyListeners();
   }

@@ -7,6 +7,31 @@ the release workflow creates.
 This file was created empty upstream, so the history below starts here rather
 than pretending to cover the fork's earlier life. That history is in the git log.
 
+## [1.2.12] - 2026-12-05
+
+### Fixed
+- **Home updates without restarting.** Signing in, signing out, or switching
+  **Default database** in Settings left Home showing the previous account
+  until the app was restarted. Returning from Settings now re-reads the
+  account, so the profile card and the rails match the database you picked.
+- **A Kitsu or MAL login saved by an older build is found on startup.** Those
+  builds stored the token without making that service the list database, so
+  Home saw no account at all. When the chosen database has no token and
+  exactly one other does, the app now adopts it.
+- **Pull-to-refresh re-reads the account.** Refreshing Home used to reload the
+  lists only, so a database switch made in Settings stayed invisible until the
+  next launch. It now re-reads the login state and the database too.
+- **AniList Continue Watching works again.** Home stopped passing the AniList
+  username, which made the rail throw `ERR_USERNAME_IS_NULL` and come back
+  empty. It now falls back to the profile stored at login.
+
+### Changed
+- **"From Your Planned" loads even with no season data.** The rail was skipped
+  whenever the Currently Airing list came back empty, which is normal for a
+  Kitsu or MAL account. It now loads on its own.
+- **An empty rail says so.** A rail with nothing in it shows "Nothing's here!"
+  instead of a spinner that never stops.
+
 ## [1.2.11] - 2026-12-03
 
 ### Fixed
