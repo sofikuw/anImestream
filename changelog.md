@@ -24,6 +24,12 @@ than pretending to cover the fork's earlier life. That history is in the git log
 - **AniList Continue Watching works again.** Home stopped passing the AniList
   username, which made the rail throw `ERR_USERNAME_IS_NULL` and come back
   empty. It now falls back to the profile stored at login.
+- **Anime info opens with Kitsu active.** Season and discover cards come from
+  AniList even when Kitsu is your list database, so they carried AniList ids
+  that Kitsu does not have, and the info page showed "oops! something went
+  wrong" (search kept working because those results already carry Kitsu ids).
+  The page now follows Kitsu's AniList mapping and uses the mapped id for
+  progress reads and writes.
 
 ### Changed
 - **"From Your Planned" loads even with no season data.** The rail was skipped

@@ -320,7 +320,7 @@ class InfoProvider extends ChangeNotifier {
       }
 
       final futures = await Future.wait([
-        DatabaseHandler().getAnimeInfo(id),
+        _infoFor(id),
         if (alternateFuture != null) alternateFuture,
       ]);
 
@@ -344,6 +344,49 @@ class InfoProvider extends ChangeNotifier {
       _infoLoadError = true;
       notifyListeners();
       rethrow;
+    }
+  }
+
+  /// Reads the active database's entry for [animeId], following the provider's
+  /// mapping when the id belongs to another list.
+  ///
+  /// A positive id is whichever list the card came from. Home's season and
+  /// discover rails ask AniList even when Kitsu is the list database, so their
+  /// cards carry AniList ids, and a history row saved before a switch does too.
+  /// Kitsu has its own, smaller id range, so opening one of those failed with
+  /// "oops! something went wrong" while search (which already returns Kitsu
+  /// ids) kept working. Resolve the mapping once and adopt the resolved id, so
+  /// this page's progress reads and writes all name the same entry.
+  Future<DatabaseInfo> _infoFor(int animeId) async {
+    try {
+      return await DatabaseHandler().getAnimeInfo(animeId);
+    } catch (err) {
+      final remapped = await _remapListId(animeId);
+      if (remapped == null) rethrow;
+      id = remapped;
+      Logs.app.log(
+        "[INFO] anime $animeId is not in ${activeDatabase.name}; opened as $remapped",
+        addToBuffer: true,
+      );
+      return await DatabaseHandler().getAnimeInfo(remapped);
+    }
+  }
+
+  /// Translates an AniList id into the active database's id.
+  ///
+  /// Kitsu records an `anilist/anime` mapping for most entries, which is the
+  /// same mapping the AniList sync flow already uses. MAL needs no help here:
+  /// [DatabaseHandler] resolves its positive ids through the MAL metadata
+  /// path, which falls back to that mapping itself.
+  Future<int?> _remapListId(int animeId) async {
+    if (animeId <= 0 || activeDatabase != Databases.kitsu) return null;
+    try {
+      final kitsuId = await KitsuAnimeMetadata.kitsuIdForMapping('anilist/anime', '$animeId');
+      final parsed = int.tryParse(kitsuId ?? '');
+      return parsed != null && parsed > 0 ? parsed : null;
+    } catch (_) {
+      // A failed mapping must not hide the original info error.
+      return null;
     }
   }
 
