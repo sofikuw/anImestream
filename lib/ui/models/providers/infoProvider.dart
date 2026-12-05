@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import 'package:animestream/core/anime/providers/providerDetails.dart';
@@ -361,6 +363,9 @@ class InfoProvider extends ChangeNotifier {
     try {
       return await DatabaseHandler().getAnimeInfo(animeId);
     } catch (err) {
+      // Only a missing entry is remapped. A timeout or a 5xx is a real failure,
+      // and forcing the id through the mapping could open a different anime.
+      if (err is! HttpException || !err.message.contains('HTTP 404')) rethrow;
       final remapped = await _remapListId(animeId);
       if (remapped == null) rethrow;
       id = remapped;
