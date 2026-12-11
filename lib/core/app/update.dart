@@ -23,6 +23,12 @@ const String _buildChannel = String.fromEnvironment('APP_CHANNEL');
 /// under a rolling tag, without changing the version number or tag.
 const String _buildSerial = String.fromEnvironment('BUILD_SERIAL');
 
+/// A store release is tagged `vX.Y.Z` and is installed and updated by the store
+/// that shipped it. F-Droid signs those APKs with its own key, so offering the
+/// GitHub APK would always fail the signature check and leave the user with an
+/// install error. Rolling channel builds keep using the in-app updater.
+bool get _isStoreBuild => RegExp(r'^v[0-9]+\.[0-9]+\.[0-9]+$').hasMatch(_buildTag);
+
 class UpdateCheckResult {
   /// A short label for the latest release, e.g. `v1.0.7-beta.2ef57230`.
   final String latestVersion;
@@ -101,6 +107,11 @@ class _ReleaseInfo {
 Future<UpdateCheckResult?> checkForUpdates() async {
   // iOS builds are distributed as manually installed/sideloaded IPAs in this fork.
   if (Platform.isIOS) return null;
+
+  if (_isStoreBuild) {
+    Logs.app.log('<UPDATE-CHECK> Store build ($_buildTag); updates come from the store.');
+    return null;
+  }
 
   try {
     final releasesUrl = 'https://api.github.com/repos/sofikuw/anImestream/releases?per_page=100';

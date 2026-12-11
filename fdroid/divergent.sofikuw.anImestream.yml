@@ -1,0 +1,81 @@
+# F-Droid metadata for Divergent.
+#
+# This file is ready to copy to the fdroiddata repository as
+#   metadata/divergent.sofikuw.anImestream.yml
+# then open a merge request. See docs/distribution.md.
+#
+# The app identity (label, applicationId, mint icons and splash) is committed on
+# the divergent branch, so F-Droid builds the tag with no identity script.
+# Re-run `scripts/release.sh` for each new vX.Y.Z; it keeps CurrentVersion,
+# CurrentVersionCode and the Fastlane changelog in step with the tag.
+
+Categories:
+  - Multimedia
+  - Internet
+License: GPL-3.0-only
+AuthorName: sofikuw
+AuthorWebSite: https://github.com/sofikuw
+SourceCode: https://github.com/sofikuw/anImestream
+IssueTracker: https://github.com/sofikuw/anImestream/issues
+Changelog: https://github.com/sofikuw/anImestream/blob/divergent/changelog.md
+
+AutoName: Divergent
+
+RepoType: git
+Repo: https://github.com/sofikuw/anImestream.git
+
+# NonFreeNet: the app talks to AniList, MyAnimeList, Kitsu and third-party
+# streaming/extension endpoints. NonFreeAssets: four default profile banner /
+# avatar JPEGs are anime stills. Remove this line if those assets are replaced
+# with freely licensed artwork (docs/distribution.md explains where they are).
+AntiFeatures:
+  - NonFreeNet
+  - NonFreeAssets
+
+Builds:
+  - versionName: 1.2.12
+    versionCode: 16
+    # Replace with `git rev-parse v1.2.12` before opening the merge request.
+    # F-Droid prefers the full commit hash; the tag is here so this file is
+    # readable and maps one-to-one with `scripts/release.sh`.
+    commit: v1.2.12
+    output: build/app/outputs/flutter-apk/app-release.apk
+    srclibs:
+      - flutter@3.47.1
+    # flutter.ndkVersion for Flutter 3.47.1. The buildserver must have this NDK;
+    # the Flutter Gradle plugin does not download it in an offline build.
+    ndk: 28.2.13676358
+    rm:
+      - ios
+      - linux
+      - macos
+      - web
+      - windows
+      - test
+      - .github
+      - branches
+    prebuild:
+      - export PUB_CACHE=$(pwd)/.pub-cache
+      - $$flutter$$/bin/flutter config --no-analytics
+      - $$flutter$$/bin/flutter pub get
+      # Warm the committed Gradle 9.5.1 wrapper while the network is available;
+      # the build phase must not need to download a distribution.
+      - cd android && ./gradlew --version
+      - cd ..
+    # The wrapper jar is a bootstrap binary, not application code.
+    scanignore:
+      - android/gradle/wrapper/gradle-wrapper.jar
+    scandelete:
+      - .pub-cache
+    build:
+      - export PUB_CACHE=$(pwd)/.pub-cache
+      - $$flutter$$/bin/flutter build apk --release
+
+# Only `vX.Y.Z` tags are releases. Without the regex, a master-branch tag with a
+# higher pubspec version would be offered to F-Droid and built without the
+# Divergent identity.
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v[0-9]+\.[0-9]+\.[0-9]+$
+UpdateCheckData: pubspec.yaml|version:\s.+\+(\d+)|.|version:\s(.+)\+
+CurrentVersion: 1.2.12
+CurrentVersionCode: 16

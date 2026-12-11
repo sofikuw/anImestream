@@ -1,0 +1,8 @@
+Fixed
+- The launch screen uses the mint icon. The splash was still generated from
+ upstream's green swirl, so opening the app showed the old icon even though the
+ launcher had already been updated. Splash and store artwork now come from the
+ branch icon, and the build regenerates them.
+- Home updates without restarting. Signing in, signing out, or switching
+ Default database in Settings left Home showing the previous account
+...

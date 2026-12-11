@@ -16,21 +16,16 @@ name: Build and Release Android
 #
 # WHERE THE ANDROID PROJECT COMES FROM
 #
-# The repository has no android/ directory in git -- it was created as an iOS
-# fork, and Flutter's platform folders are per-platform. The folder is published
-# into the archive, and pushed to the branch, by the staging val, which fetches it
-# from frostnova721/animestream at request time; see androidPlatform.ts for why it
-# cannot be staged. Two consequences land on this workflow:
+# android/ is committed on this branch, with its Gradle wrapper, because the
+# store recipes build a tag with no network-dependent "generate the wrapper"
+# step. The branch's identity (label, applicationId, mint icons and splash) is
+# committed too, so `flutter build apk --release` from the tag is already the
+# F-Droid/IzzyOnDroid build. branches/apply-identity.sh is still run below when
+# a branch opts into it; on divergent it is idempotent.
 #
-#   * the folder arrives with no Gradle wrapper, because upstream's
-#     android/.gitignore excludes `gradlew` and `gradle-wrapper.jar`. Flutter
-#     regenerates them during the build from the Gradle on PATH, so GRADLE_VERSION
-#     is pinned below -- the version android/gradle/wrapper/gradle-wrapper.properties
-#     names, and the runner's preinstalled Gradle is older than the AGP 9.2.0 in
-#     android/settings.gradle.kts.
-#   * the folder carries upstream's applicationId and label. The branch's own
-#     identity is applied to the working tree below, by the same script the iOS
-#     job uses, so there is one descriptor per branch rather than two.
+# The CI channel tags use this workflow's release machinery. The store tags
+# (vX.Y.Z) are immutable and produced by scripts/release.sh; see
+# docs/releasing.md.
 
 on:
   workflow_dispatch:
@@ -64,15 +59,17 @@ on:
         type: boolean
         default: true
       regenerate_icons:
-        description: 'Regenerate the Android launcher icons and splash from lib/assets/icons (needed only once a branch ships its own icon)'
+        description: 'Regenerate the Android launcher icons and splash from lib/assets/icons (safe to leave on; it is idempotent)'
         required: false
         type: boolean
-        default: false
+        default: true
   push:
-    # Disjoint from build-ios.yml's 'v*', 'divergent-v*' and
-    # 'divergent-ios-v*' on purpose: a pushed tag selects one platform's
-    # workflow, never both.
+    # 'v*' is the store tag (v1.2.12): stable, immutable, and the tag F-Droid
+    # and IzzyOnDroid follow. This workflow owns the store release: one tag, one
+    # GitHub Release, containing the APKs and the curated changelog. The
+    # prefixed tags are the rolling, platform-specific CI channels.
     tags:
+      - 'v*'
       - 'android-v*'
       - 'divergent-android-v*'
 
@@ -94,6 +91,8 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       build_number: ${{ steps.version.outputs.build_number }}
       build: ${{ steps.version.outputs.build }}
+      version_code: ${{ steps.version.outputs.version_code }}
+      store_tag: ${{ steps.version.outputs.store_tag }}
       channel: ${{ steps.version.outputs.channel }}
       release_title: ${{ steps.version.outputs.release_title }}
       tag: ${{ steps.version.outputs.tag }}
@@ -131,9 +130,13 @@ jobs:
         run: |
           BRANCH="${{ inputs.branch }}"
           if [ -z "$BRANCH" ]; then
-            # A pushed tag carries its branch in its prefix.
+            # A pushed tag carries its branch in its prefix. A store tag (v*)
+            # is always cut from the divergent branch; the prefixed tags are
+            # the CI-only channels.
             case "${GITHUB_REF_NAME:-}" in
+              v*)                  BRANCH="divergent" ;;
               divergent-android-*) BRANCH="divergent" ;;
+              android-v*)          BRANCH="master" ;;
               *)                   BRANCH="master" ;;
             esac
           fi
@@ -205,11 +208,9 @@ jobs:
         if: ${{ steps.identity.outputs.apply_identity == 'true' }}
         run: bash branches/apply-identity.sh "${{ steps.identity.outputs.name }}"
 
-      # Off by default, and deliberately so: this is the step that gives a branch
-      # its own launcher icon and splash on Android, and it is only wanted when
-      # branches/<name>/icon/ has actually changed. The icons it writes into
-      # android/app/src/main/res/ are otherwise upstream's, because that is what
-      # the fetched platform folder carries.
+      # Regenerates the launcher icon and splash from lib/assets/icons/. The
+      # inputs are committed and this is idempotent, so leaving it on means a
+      # branch can never ship the previous branch's launcher or splash.
       - name: Regenerate icons and splash
         if: ${{ inputs.regenerate_icons == true }}
         run: |
@@ -261,6 +262,9 @@ jobs:
           BUILD_NUMBER="${BUILD_NUMBER:-0}"
           CHANNEL="${INPUT_CHANNEL:-stable}"
 
+          # A store tag is `vX.Y.Z`. It is stable, immutable, and the tag F-Droid
+          # and IzzyOnDroid follow. Everything else is a rolling CI channel.
+          STORE_TAG=false
           if [ "$GITHUB_EVENT_NAME" = "push" ]; then
             TAG="${GITHUB_REF#refs/tags/}"
           elif [ -n "$INPUT_TAG_NAME" ]; then
@@ -272,46 +276,70 @@ jobs:
             # build stays obvious without a tag per build.
             TAG="${TAG_PREFIX}v${VERSION}-${CHANNEL}"
           fi
+          if printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            STORE_TAG=true
+          fi
 
-          # A pushed or explicitly selected tag may be an older serial tag, so
-          # read the serial back from it when it has one; otherwise the run
-          # number is the serial.
-          BUILD="${BUILD:-$(printf '%s' "$TAG" | sed -n 's/.*\.\([0-9][0-9]*\)$/\1/p')}"
-          BUILD="${BUILD:-$(printf '%03d' "${GITHUB_RUN_NUMBER:-0}")}"
-
-          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ -z "$INPUT_CHANNEL" ]; then
-            case "$VERSION" in
-              *-*) PRERELEASE=true ;;
-              *)   PRERELEASE=false ;;
-            esac
-          elif [ "$CHANNEL" = "stable" ]; then
+          if [ "$STORE_TAG" = true ]; then
+            if [ "$TAG" != "v${VERSION}" ]; then
+              echo "Store tag $TAG does not match pubspec.yaml version $VERSION"
+              echo "A store tag must be exactly v<version>; bump pubspec.yaml first."
+              exit 1
+            fi
+            # The store versionCode is the +build in pubspec.yaml, never the run
+            # number. F-Droid builds the same tag from source and must produce
+            # the same versionCode as the APK IzzyOnDroid downloads.
+            BUILD="$BUILD_NUMBER"
+            VERSION_CODE="$BUILD_NUMBER"
+            CHANNEL="stable"
+            BUILD_CHANNEL="stable"
             PRERELEASE=false
+            SLUG=""
+            RELEASE_TITLE="${DISPLAY_NAME} ${VERSION}"
           else
-            PRERELEASE=true
-          fi
+            # A pushed or explicitly selected tag may be an older serial tag, so
+            # read the serial back from it when it has one; otherwise the run
+            # number is the serial.
+            BUILD="${BUILD:-$(printf '%s' "$TAG" | sed -n 's/.*\.\([0-9][0-9]*\)$/\1/p')}"
+            BUILD="${BUILD:-$(printf '%03d' "${GITHUB_RUN_NUMBER:-0}")}"
+            VERSION_CODE="$BUILD"
 
-          # The channel baked into the APK is separate from the tag's slug:
-          # a pushed tag already carries its stage in VERSION, so SLUG must stay
-          # empty to avoid `1.0.7-beta-beta`.
-          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ -z "$INPUT_CHANNEL" ]; then
-            case "$VERSION" in
-              *-alpha*) BUILD_CHANNEL=alpha ;;
-              *-beta*)  BUILD_CHANNEL=beta ;;
-              *-rc*)    BUILD_CHANNEL=rc ;;
-              *)        BUILD_CHANNEL=stable ;;
-            esac
-          else
-            BUILD_CHANNEL="$CHANNEL"
-          fi
+            if [ "$GITHUB_EVENT_NAME" = "push" ] && [ -z "$INPUT_CHANNEL" ]; then
+              case "$VERSION" in
+                *-*) PRERELEASE=true ;;
+                *)   PRERELEASE=false ;;
+              esac
+            elif [ "$CHANNEL" = "stable" ]; then
+              PRERELEASE=false
+            else
+              PRERELEASE=true
+            fi
 
-          SLUG=""
-          [ "$CHANNEL" = "stable" ] || SLUG="-${CHANNEL}"
-          RELEASE_TITLE="${DISPLAY_NAME} ${VERSION} · ${CHANNEL}"
+            # The channel baked into the APK is separate from the tag's slug:
+            # a pushed tag already carries its stage in VERSION, so SLUG must stay
+            # empty to avoid `1.0.7-beta-beta`.
+            if [ "$GITHUB_EVENT_NAME" = "push" ] && [ -z "$INPUT_CHANNEL" ]; then
+              case "$VERSION" in
+                *-alpha*) BUILD_CHANNEL=alpha ;;
+                *-beta*)  BUILD_CHANNEL=beta ;;
+                *-rc*)    BUILD_CHANNEL=rc ;;
+                *)        BUILD_CHANNEL=stable ;;
+              esac
+            else
+              BUILD_CHANNEL="$CHANNEL"
+            fi
+
+            SLUG=""
+            [ "$CHANNEL" = "stable" ] || SLUG="-${CHANNEL}"
+            RELEASE_TITLE="${DISPLAY_NAME} ${VERSION} · ${CHANNEL}"
+          fi
 
           {
             echo "version=$VERSION"
             echo "build_number=$BUILD_NUMBER"
             echo "build=$BUILD"
+            echo "version_code=$VERSION_CODE"
+            echo "store_tag=$STORE_TAG"
             echo "tag=$TAG"
             echo "sha=$(git rev-parse HEAD)"
             echo "prerelease=$PRERELEASE"
@@ -320,10 +348,19 @@ jobs:
             echo "apk_stem=${APK_BASENAME}-${VERSION}${SLUG}-android"
           } >> "$GITHUB_OUTPUT"
 
-          echo "tag:        $TAG"
-          echo "title:      $RELEASE_TITLE"
-          echo "channel:    $BUILD_CHANNEL"
-          echo "prerelease: $PRERELEASE"
+          echo "tag:         $TAG"
+          echo "title:       $RELEASE_TITLE"
+          echo "channel:     $BUILD_CHANNEL"
+          echo "versionCode: $VERSION_CODE"
+          echo "prerelease:  $PRERELEASE"
+          echo "store tag:   $STORE_TAG"
+
+      # A store tag is the one tag the stores will build forever, so it is not
+      # allowed to disagree with the changelog, the Fastlane changelog or the
+      # F-Droid current-version fields.
+      - name: Verify store tag
+        if: ${{ steps.version.outputs.store_tag == 'true' }}
+        run: bash scripts/verify-release.sh "${{ steps.version.outputs.tag }}"
 
       - name: Prepare signing
         shell: bash
@@ -332,6 +369,7 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
           ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          STORE_TAG: ${{ steps.version.outputs.store_tag }}
         run: |
           # android/key.properties is gitignored, so it is never in the archive:
           # this step is the only place the release key exists. storeFile is
@@ -346,6 +384,12 @@ jobs:
               echo "storeFile=release-keystore.jks"
             } > android/key.properties
             echo "Signed with the keystore from ANDROID_KEYSTORE_BASE64."
+          elif [ "${STORE_TAG}" = "true" ]; then
+            # A store APK signed with a per-run key can never be upgraded, and
+            # IzzyOnDroid distributes exactly this file. Refuse rather than
+            # publish a release that strands every installed user.
+            echo "::error::A vX.Y.Z store tag requires ANDROID_KEYSTORE_BASE64. Set the permanent release key before tagging."
+            exit 1
           else
             # Android refuses to install a build signed by a different key over an
             # existing one, so this fallback makes an APK that installs *fresh*
@@ -379,7 +423,7 @@ jobs:
             --dart-define=BUILD_TAG=${{ steps.version.outputs.tag }} \
             --dart-define=APP_CHANNEL=${{ steps.version.outputs.channel }} \
             --dart-define=BUILD_SERIAL=${{ steps.version.outputs.build }} \
-            --build-number=${{ steps.version.outputs.build }} \
+            --build-number=${{ steps.version.outputs.version_code }} \
             --build-name=${{ steps.version.outputs.version }}
 
       - name: Build split APKs
@@ -391,7 +435,7 @@ jobs:
             --dart-define=BUILD_TAG=${{ steps.version.outputs.tag }} \
             --dart-define=APP_CHANNEL=${{ steps.version.outputs.channel }} \
             --dart-define=BUILD_SERIAL=${{ steps.version.outputs.build }} \
-            --build-number=${{ steps.version.outputs.build }} \
+            --build-number=${{ steps.version.outputs.version_code }} \
             --build-name=${{ steps.version.outputs.version }}
 
       - name: Collect release files
@@ -456,8 +500,19 @@ jobs:
       - name: Push the tag
         env:
           TAG: ${{ needs.build-android.outputs.tag }}
+          SHA: ${{ needs.build-android.outputs.sha }}
         run: |
           git check-ref-format "refs/tags/$TAG"
+          if printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            # Store tags are immutable. scripts/release.sh already pushed this
+            # one, so only verify that it points at the commit that was built.
+            if [ "$(git rev-parse "$TAG^{commit}")" != "$SHA" ]; then
+              echo "::error::$TAG points at $(git rev-parse "$TAG^{commit}"), not the built $SHA"
+              exit 1
+            fi
+            echo "store tag $TAG already published; leaving it untouched"
+            exit 0
+          fi
           git tag -f "$TAG"
           git push --force origin "refs/tags/$TAG"
 
@@ -468,6 +523,7 @@ jobs:
           VERSION: ${{ needs.build-android.outputs.version }}
           CHANNEL: ${{ needs.build-android.outputs.channel }}
           BUILD: ${{ needs.build-android.outputs.build }}
+          STORE_TAG: ${{ needs.build-android.outputs.store_tag }}
           DISPLAY_NAME: ${{ needs.build-android.outputs.display_name }}
         run: |
           PREV=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)
@@ -484,7 +540,21 @@ jobs:
 
           python3 - <<'PY'
           import os
+          import pathlib
           import re
+
+          # A store tag is documented by the curated changelog, not by whatever
+          # commit subjects happened to land since the previous tag.
+          store_changelog = None
+          if os.environ.get('STORE_TAG') == 'true':
+              text = pathlib.Path('changelog.md').read_text(encoding='utf-8')
+              match = re.search(
+                  rf'^## \[{re.escape(os.environ["VERSION"])}\].*?$(.*?)(?=^## \[|\Z)',
+                  text,
+                  re.M | re.S,
+              )
+              if match:
+                  store_changelog = match.group(1).strip()
 
           subjects = [line.strip() for line in open('changes.txt', encoding='utf-8') if line.strip()]
           sections = {'Added': [], 'Changed': [], 'Fixed': [], 'Removed': [], 'Other': []}
@@ -517,10 +587,13 @@ jobs:
               '',
               f"<!-- serial: {os.environ.get('BUILD', '0')} -->",
           ]
-          for name in ('Added', 'Changed', 'Fixed', 'Removed', 'Other'):
-              if sections[name]:
-                  out += ['', f'**{name}**', '']
-                  out += [f'- {item}' for item in sections[name]]
+          if store_changelog:
+              out += ['', store_changelog]
+          else:
+              for name in ('Added', 'Changed', 'Fixed', 'Removed', 'Other'):
+                  if sections[name]:
+                      out += ['', f'**{name}**', '']
+                      out += [f'- {item}' for item in sections[name]]
           open('release-notes.md', 'w', encoding='utf-8').write('\n'.join(out) + '\n')
           PY
           cat release-notes.md
@@ -579,9 +652,9 @@ jobs:
           draft: false
           prerelease: ${{ needs.build-android.outputs.prerelease }}
           files: release-files/*.apk
-          # The rolling tag keeps one release per version and channel: replace
-          # its assets instead of failing on the names that are already there.
-          overwrite_files: true
+          # The rolling channel tags replace their assets. A store tag (v*) is
+          # immutable, so a rerun must not overwrite the published APKs.
+          overwrite_files: ${{ !startsWith(needs.build-android.outputs.tag, 'v') }}
           # Fail loudly instead of publishing an empty release if the assets are missing.
           fail_on_unmatched_files: true
         env:

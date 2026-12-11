@@ -103,6 +103,21 @@ app can reach it.
 The app is not distributed through Google Play or the App Store. Release builds
 may be marked as prereleases while a channel is being tested.
 
+## Distribution
+
+| Channel | Status |
+| --- | --- |
+| [GitHub Releases](https://github.com/sofikuw/anImestream/releases) | Available |
+| F-Droid | Metadata in [`fdroid/`](fdroid/); submission in progress |
+| IzzyOnDroid | Fastlane metadata ready; phone screenshots still required |
+
+Store releases use immutable `vX.Y.Z` tags cut with
+[`scripts/release.sh`](scripts/release.sh), which keeps `pubspec.yaml`, the
+changelog, the Fastlane changelog and the F-Droid current-version fields in
+step. The tag contract is in [docs/releasing.md](docs/releasing.md); the store
+submission steps, signing key and readiness audit are in
+[docs/distribution.md](docs/distribution.md).
+
 ## Requirements
 
 | Tool | Version |

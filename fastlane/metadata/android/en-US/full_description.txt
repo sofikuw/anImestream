@@ -1,0 +1,17 @@
+Divergent is a standalone build of the open-source anImestream client for streaming anime and reading manga. It tracks upstream's Flutter source but ships under its own name, application ID and mint icon, so it installs alongside the upstream app and keeps its own settings and library.
+
+Divergent is a fork of anImestream by FrostNova (https://github.com/frostnova721/animestream). It is not affiliated with upstream beyond the shared source, and it is not affiliated with any streaming service.
+
+Features:
+- Discover trending and popular anime, recommendations, trending and popular manga, recently updated and this season.
+- Stream with subtitles, gesture controls, speed control, wakelock, picture-in-picture and a floating mini player that keeps the episode playing while you browse.
+- Read manga chapters from built-in sources or installable JavaScript extensions, with progress tracking and per-chapter downloads.
+- Track progress on AniList, MyAnimeList and Kitsu, including alternate-ID sync.
+- Download anime episodes and manga chapters for offline use.
+- Resume watching and reading from the home screen, with or without an account.
+- Light and dark themes, dynamic colour, title preferences, and a choice of two launcher icons.
+- Optional Discord Rich Presence and App Links for one-tap extension installs.
+
+The app contains no ads and no analytics. Some features connect to third-party services (AniList, MyAnimeList, Kitsu and streaming sources) that are not part of the app and may have their own terms of service.
+
+Divergent requires Android 7.0 (API 24) or newer.
