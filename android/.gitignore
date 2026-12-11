@@ -1,8 +1,8 @@
-gradle-wrapper.jar
+# The Gradle wrapper is committed on purpose: F-Droid and IzzyOnDroid build a
+# tag with no network-dependent "run gradle wrapper" step, and AGP 9.x needs
+# the Gradle 9.5.1 pinned in gradle-wrapper.properties.
 /.gradle
 /captures/
-/gradlew
-/gradlew.bat
 /local.properties
 GeneratedPluginRegistrant.java
 /.kotlin

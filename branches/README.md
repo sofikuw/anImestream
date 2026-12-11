@@ -134,16 +134,25 @@ Two consequences of that split, both intended:
   not a branch's to change, so `divergent` and `master` share it — the same reason
   the iOS side leaves `CFBundleURLSchemes` alone.
 
-The launcher icon is the one thing that is *not* per-branch by default. The
-`android/` folder is upstream's, so its `mipmap-*` sets are upstream's artwork;
-regenerating them is what `build-android.yml`'s `regenerate_icons` input is for,
-and it runs `dart run flutter_launcher_icons` for you.
+`divergent` **commits** its Android identity: label, `applicationId`, mint
+launcher icons and mint splash. A plain `flutter build apk --release` from a
+`vX.Y.Z` tag is therefore already the F-Droid/IzzyOnDroid build, with no
+identity script in the store recipe. `apply-identity.sh` is idempotent, so
+running it on `divergent` changes nothing; it stays as the fallback for `master`
+and for adding a new branch.
+
+The launcher icon is per-branch through `branches/<name>/icon/`. Those PNGs are
+copied over `lib/assets/icons/` by `apply-identity.sh`, and
+`build-android.yml`'s `regenerate_icons` input (on by default) re-runs
+`flutter_launcher_icons` and `flutter_native_splash` afterwards, so a branch
+that changes its artwork cannot ship the previous branch's launcher or splash.
+Run `scripts/gen_brand_assets.py` to regenerate the committed splash and store
+artwork from the branch icon.
 
 Adding a branch means setting `APPLICATION_ID` next to `BUNDLE_ID`, or leaving it
 empty for "this branch keeps the install identity it already has".
 
-Note also that `android/` is **not in this repository**. It is fetched at request
-time and published by the staging val — see `androidPlatform.ts` — so a branch
-does not carry it and `git diff` will not show it. The generated file sets it
-writes to are still in the working tree during a build, which is why
-`git checkout -- .` is still the way to undo an identity.
+The `android/` folder **is** committed in this repository now (it was fetched by
+the staging val when the fork was created). The Gradle wrapper is committed too,
+because F-Droid has no network-dependent "generate the wrapper" step and AGP 9.x
+needs the Gradle 9.5.1 pinned in `gradle-wrapper.properties`.

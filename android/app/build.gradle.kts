@@ -49,7 +49,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "app.animestream"
+        applicationId = "divergent.sofikuw.anImestream"
         minSdk = 24
         targetSdk = 35
         versionCode = flutterVersionCode.toInt()
@@ -70,7 +70,15 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("release")
+            // F-Droid builds from source with no key.properties and signs the
+            // result itself. Falling back to the debug config keeps Gradle from
+            // failing on a null keystore; F-Droid replaces the signature. The
+            // release keystore is used whenever CI writes key.properties.
+            signingConfig = if (keystorePropertiesFile.exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
 
         getByName("debug") {

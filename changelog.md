@@ -10,6 +10,10 @@ than pretending to cover the fork's earlier life. That history is in the git log
 ## [1.2.12] - 2026-12-05
 
 ### Fixed
+- **The launch screen uses the mint icon.** The splash was still generated from
+  upstream's green swirl, so opening the app showed the old icon even though the
+  launcher had already been updated. Splash and store artwork now come from the
+  branch icon, and the build regenerates them.
 - **Home updates without restarting.** Signing in, signing out, or switching
   **Default database** in Settings left Home showing the previous account
   until the app was restarted. Returning from Settings now re-reads the

@@ -16,14 +16,15 @@ A file with no counterpart in `lib/assets/icons/` is reported and skipped, not
 guessed at.
 
 The PNGs are committed. They are rendered from the two source artworks (mint
-and white) by `gen_icons.py`, which extracts the mark, keeps the author's
-optical centring, and writes every density and asset-catalog size:
+and white). `scripts/gen_brand_assets.py` owns the splash canvas and the Fastlane
+store graphics; `flutter_launcher_icons` owns the launcher mipmaps:
 
 - `logo.png` — full-bleed mint square for iOS and legacy Android.
 - `logo_foreground.png` / `logo_monochrome.png` — black mark on transparency for
   the adaptive icon.
 - `logo_background.png` — solid mint.
-- `logo_foreground_splash.png` — mint disc for the splash screen.
+- `logo_foreground_splash.png` — the mint disc on the padded 1152px canvas the
+  splash uses; a 512px full-bleed disc is accepted and padded by the generator.
 
 The in-app picker swaps between two icons. Android toggles the
 `MainActivityMint` / `MainActivityLight` launcher aliases; iOS uses
@@ -35,6 +36,7 @@ bundle on both branches.
 After replacing an icon, regenerate the sizes Xcode needs:
 
 ```bash
-dart run flutter_launcher_icons
-dart run flutter_native_splash:create
+python3 scripts/gen_brand_assets.py    # splash + store graphics
+dart run flutter_launcher_icons        # iOS AppIcon + Android mipmaps
+dart run flutter_native_splash:create  # optional; the build does this too
 ```

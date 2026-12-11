@@ -287,7 +287,8 @@ fi
 # ios/Runner/Assets.xcassets/AppIcon.appiconset and android/app/src/main/res/
 # mipmap-* -- are what the build actually ships, and they are not regenerated
 # here. `dart run flutter_launcher_icons` does both, and the Android workflow
-# will run it for you when the regenerate_icons input is set.
+# runs it by default (regenerate_icons), so a branch cannot ship the previous
+# branch's launcher.
 ICON_DIR="branches/${BRANCH}/icon"
 if [ -d "$ICON_DIR" ]; then
   shopt -s nullglob
