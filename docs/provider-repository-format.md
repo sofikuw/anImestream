@@ -26,6 +26,8 @@ Manage Providers accepts JavaScript **anime and manga** providers. A repository 
 
 Anime provider code exports an object with `search`, `getAnimeEpisodeLink`, and `getStreams` functions, plus `getDownloadSources` when `supportDownloads` is true. Manga provider code exports `getChapters` and `getPages`. Each function receives `(input, api)` and may be async. The only network capability is `api.request({url, method?, headers?, body?})`; it is HTTPS-only and limited to the manifest's exact `allowedHosts`. Direct `fetch`, XHR, timers, filesystem access, native APIs, credentials, and app cookies are not exposed. See the adapter documentation in `lib/core/anime/providers/javascriptAnimeProvider.dart` for the result fields.
 
+Stream and page URLs returned by a provider are opened by the native player and downloader rather than `api.request`, so they are checked separately: `http(s)` only, public DNS hostname only (no IP literals, `localhost`, or local-only names), and headers pass a CR/LF and framing-header blocklist. Hostnames that resolve to a private address at fetch time are not blocked; see [`extension-security.md`](extension-security.md) for that residual risk and the signed-catalog proposal.
+
 Catalog responses are capped at 1 MiB, provider source files at 256 KiB, and provider HTTP responses at 1 MiB. Each repository transfer has a 15-second total deadline; a provider's async invocation has a 30-second outer deadline.
 
 New installs start disabled. Enabling a provider is a separate user action. The runtime limits synchronous JavaScript to five seconds per evaluation and 64 MiB of JavaScript heap; awaited provider work and each HTTP request also have deadlines and size limits.

@@ -4,6 +4,7 @@ import 'package:animestream/core/anime/providers/animeProvider.dart';
 import 'package:animestream/core/anime/providers/providerDetails.dart';
 import 'package:animestream/core/anime/providers/types.dart';
 import 'package:animestream/core/extensions/javascript/javascript_runtime.dart';
+import 'package:animestream/core/extensions/javascript/provider_media_policy.dart';
 
 /// Adapts a CommonJS-style JavaScript anime provider to [AnimeProvider].
 ///
@@ -72,6 +73,7 @@ class JavaScriptAnimeProvider implements AnimeProvider {
     if (code == null || code.trim().isEmpty) {
       throw StateError('Provider "${details.identifier}" has no JavaScript code.');
     }
+    details.verifySourceIntegrity(code);
     await _runtime.execute(
       JavaScriptExecutionRequest(
         requestId: _nextRequestId('load'),
@@ -225,25 +227,10 @@ return await method.call(
     }
     return result.map((item) {
       final map = _asStringMap(item, 'video stream');
-      final customHeaders = map['customHeaders'];
-      Map<String, String>? headers;
-      if (customHeaders != null) {
-        if (customHeaders is! Map) {
-          throw const FormatException('Stream customHeaders must be an object.');
-        }
-        headers = <String, String>{};
-        for (final entry in customHeaders.entries) {
-          if (entry.key is! String || entry.value is! String) {
-            throw const FormatException(
-              'Stream header names and values must be strings.',
-            );
-          }
-          headers[entry.key as String] = entry.value as String;
-        }
-      }
       return VideoStream(
         quality: _requiredString(map['quality'], 'stream quality'),
-        url: _requiredString(map['url'], 'stream url'),
+        // The player fetches this URL itself, outside the allowlisted bridge.
+        url: ProviderMediaPolicy.requireRemoteUrl(map['url'], 'stream url'),
         server: _optionalString(map['server'], 'stream server') ?? details.name,
         backup: map['backup'] == null
             ? false
@@ -251,7 +238,10 @@ return await method.call(
         subtitle: _optionalString(map['subtitle'], 'stream subtitle'),
         subtitleFormat:
             _optionalString(map['subtitleFormat'], 'stream subtitleFormat'),
-        customHeaders: headers,
+        customHeaders: ProviderMediaPolicy.sanitizeHeaders(
+          map['customHeaders'],
+          'stream customHeaders',
+        ),
       );
     }).toList(growable: false);
   }

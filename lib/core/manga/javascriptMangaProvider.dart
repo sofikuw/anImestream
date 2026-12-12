@@ -4,6 +4,7 @@ import 'package:animestream/core/data/preferences.dart';
 import 'package:animestream/core/data/settings.dart';
 import 'package:animestream/core/extensions/javascript/javascript_provider_http.dart';
 import 'package:animestream/core/extensions/javascript/javascript_runtime.dart';
+import 'package:animestream/core/extensions/javascript/provider_media_policy.dart';
 import 'package:animestream/core/manga/mangaProvider.dart';
 import 'package:animestream/core/manga/providers/inbuiltMangaProviders.dart';
 import 'package:animestream/core/manga/types.dart';
@@ -203,6 +204,7 @@ class JavaScriptMangaProvider implements MangaChapterProvider {
     if (code == null || code.trim().isEmpty) {
       throw StateError('Provider "${details.identifier}" has no JavaScript code.');
     }
+    details.verifySourceIntegrity(code);
     await _runtime.execute(
       JavaScriptExecutionRequest(
         requestId: _nextRequestId('load'),
@@ -314,7 +316,7 @@ return await method.call(
         pages.add(
           MangaPage(
             index: position,
-            imageUrl: _requiredString(item, 'page url'),
+            imageUrl: ProviderMediaPolicy.requireRemoteUrl(item, 'page url'),
           ),
         );
         continue;
@@ -323,8 +325,16 @@ return await method.call(
       pages.add(
         MangaPage(
           index: _optionalInt(map['index']) ?? position,
-          imageUrl: _requiredString(map['url'] ?? map['imageUrl'], 'page url'),
-          headers: _headers(map['headers']),
+          // The reader and downloader fetch this themselves, outside the
+          // allowlisted bridge.
+          imageUrl: ProviderMediaPolicy.requireRemoteUrl(
+            map['url'] ?? map['imageUrl'],
+            'page url',
+          ),
+          headers: ProviderMediaPolicy.sanitizeHeaders(
+            map['headers'],
+            'page headers',
+          ),
         ),
       );
     }
@@ -398,27 +408,5 @@ return await method.call(
     if (value is num && value.isFinite) return value.toInt();
     if (value is String) return int.tryParse(value.trim());
     return null;
-  }
-
-  /// Page headers are optional, but a provider that sends them must send clean
-  /// ones: CR/LF here would be a header injection.
-  static Map<String, String>? _headers(Object? value) {
-    if (value == null) return null;
-    if (value is! Map) {
-      throw const FormatException('page headers must be an object.');
-    }
-    final headers = <String, String>{};
-    for (final entry in value.entries) {
-      if (entry.key is! String || entry.value is! String) {
-        throw const FormatException('page header names and values must be strings.');
-      }
-      final name = entry.key as String;
-      final headerValue = entry.value as String;
-      if (headerValue.contains('\r') || headerValue.contains('\n')) {
-        throw const FormatException('page header values must not contain CR or LF.');
-      }
-      headers[name] = headerValue;
-    }
-    return headers;
   }
 }

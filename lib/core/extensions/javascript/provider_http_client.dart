@@ -16,33 +16,47 @@ http.Client createPublicHttpsClient({
     ..findProxy = (_) => 'DIRECT';
 
   client.connectionFactory = (uri, proxyHost, proxyPort) async {
-      if (uri.scheme != 'https' || proxyHost != null || proxyPort != null) {
-        throw const FormatException('Only direct HTTPS connections are allowed.');
-      }
-      final addresses = await InternetAddress.lookup(uri.host);
-      if (addresses.isEmpty ||
-          addresses.length > 16 ||
-          addresses.any((item) => !isPublicAddress(item))) {
-        throw const FormatException(
-          'The HTTPS hostname did not resolve exclusively to public IP addresses.',
+    if (uri.scheme != 'https' || proxyHost != null || proxyPort != null) {
+      throw const FormatException('Only direct HTTPS connections are allowed.');
+    }
+    final addresses = await InternetAddress.lookup(uri.host);
+    if (addresses.isEmpty || addresses.length > 16) {
+      throw const FormatException(
+        'The HTTPS hostname must resolve to between 1 and 16 addresses.',
+      );
+    }
+    if (addresses.any((item) => !isPublicAddress(item))) {
+      throw const FormatException(
+        'The HTTPS hostname resolved to a reserved IP address.',
+      );
+    }
+
+    // Connect to an address that was vetted above, then run TLS on that exact
+    // socket. Handing the hostname to SecureSocket.startConnect would resolve
+    // it a second time, and a hostile resolver can answer with a public
+    // address on the first lookup and a loopback or LAN address on the second
+    // -- the DNS-rebinding hole this pin exists to close.
+    Object? lastError;
+    for (final address in addresses) {
+      Socket? plain;
+      try {
+        plain = await (await Socket.startConnect(address, uri.port)).socket;
+        // `host` supplies SNI and the name the certificate is validated
+        // against; the connection itself stays on the pinned socket.
+        return ConnectionTask.fromSocket(
+          SecureSocket.secure(plain, host: uri.host),
+          () => plain?.destroy(),
         );
+      } catch (error) {
+        plain?.destroy();
+        lastError = error;
       }
-      // TLS has to happen here. HttpClient expects this factory to return a
-      // socket that is ready to carry HTTPS, and Socket.startConnect returns a
-      // PLAINTEXT socket -- so the client spoke TLS over an already-open plain
-      // connection and every request failed with HTTP 400.
-      //
-      // SecureSocket.startConnect performs the handshake and validates the
-      // certificate against uri.host.
-      //
-      // Trade-off: the addresses vetted above are no longer the socket that is
-      // connected, so Dart resolves uri.host a second time. The lookup is now a
-      // pre-flight check rejecting hostnames that resolve to private or
-      // reserved space, rather than a hard IP pin. To restore a true pin,
-      // connect plaintext to one vetted address and then upgrade with
-      // SecureSocket.secure(socket, host: uri.host).
-      return SecureSocket.startConnect(uri.host, uri.port);
-    };
+    }
+    throw FormatException(
+      'The HTTPS hostname could not be reached over a vetted address: '
+      '$lastError',
+    );
+  };
   return IOClient(client);
 }
 

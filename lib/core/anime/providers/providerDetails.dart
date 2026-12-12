@@ -1,6 +1,8 @@
 // ignore_for_file: public_member_api_docs, sort_constructors_first
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
+
 class ProviderDetails {
   final String name;
   final String identifier;
@@ -116,6 +118,24 @@ class ProviderDetails {
   String toJson() => json.encode(toMap());
 
   factory ProviderDetails.fromJson(String source) => ProviderDetails.fromMap(json.decode(source) as Map<String, dynamic>);
+
+  /// Throws when [code] no longer matches [sourceSha256].
+  ///
+  /// The digest is recorded when a catalog entry is installed. Checking it
+  /// before evaluation turns a corrupted record, or a provider record swapped
+  /// in local storage, into a refused load instead of running different code
+  /// under an installed provider's identity. It does not prove the code was
+  /// trustworthy in the first place -- that is the catalog signature's job.
+  void verifySourceIntegrity(String code) {
+    final expected = sourceSha256;
+    if (expected == null) return;
+    final actual = sha256.convert(utf8.encode(code)).toString();
+    if (actual != expected) {
+      throw StateError(
+        'Provider "$identifier" failed its SHA-256 integrity check.',
+      );
+    }
+  }
 
   @override
   String toString() {

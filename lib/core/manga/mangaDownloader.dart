@@ -6,6 +6,7 @@ import 'package:animestream/core/anime/downloader/downloaderHelper.dart';
 import 'package:animestream/core/anime/downloader/types.dart';
 import 'package:animestream/core/app/logging.dart';
 import 'package:animestream/core/data/downloadHistory.dart';
+import 'package:animestream/core/extensions/javascript/provider_media_policy.dart';
 import 'package:animestream/core/manga/mangaProvider.dart';
 import 'package:animestream/core/manga/types.dart';
 import 'package:flutter/foundation.dart';
@@ -273,8 +274,15 @@ class MangaDownloader {
     Directory dir,
   ) async {
     try {
-      final request = await client.getUrl(Uri.parse(page.imageUrl));
-      page.headers?.forEach((name, value) => request.headers.set(name, value));
+      // Re-check at fetch time: a manifest restored from disk is data too, and
+      // this client is otherwise a general-purpose fetcher.
+      final url = ProviderMediaPolicy.requireRemoteUrl(page.imageUrl, 'page url');
+      final headers = ProviderMediaPolicy.sanitizeHeaders(
+        page.headers,
+        'page headers',
+      );
+      final request = await client.getUrl(Uri.parse(url));
+      headers?.forEach((name, value) => request.headers.set(name, value));
       final response = await request.close();
       if (response.statusCode < 200 || response.statusCode >= 300) return false;
 
