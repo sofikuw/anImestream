@@ -94,6 +94,7 @@ jobs:
       tag: ${{ steps.version.outputs.tag }}
       release_title: ${{ steps.version.outputs.release_title }}
       bundle_name: ${{ steps.version.outputs.bundle_name }}
+      binary_name: ${{ steps.identity.outputs.binary_name }}
       prerelease: ${{ steps.version.outputs.prerelease }}
       sha: ${{ steps.version.outputs.sha }}
       artifact_name: ${{ steps.identity.outputs.artifact_name }}
@@ -445,6 +446,8 @@ jobs:
           VERSION: ${{ needs.build-linux.outputs.version }}
           CHANNEL: ${{ needs.build-linux.outputs.channel }}
           DISPLAY_NAME: ${{ needs.build-linux.outputs.display_name }}
+          BUNDLE_NAME: ${{ needs.build-linux.outputs.bundle_name }}
+          BINARY_NAME: ${{ needs.build-linux.outputs.binary_name }}
         run: |
           if PREV=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null); then
             RANGE="${PREV}..${TAG}"
@@ -484,7 +487,7 @@ jobs:
               sections[key].append(subject)
 
           out = [
-              f"**{os.environ['DISPLAY_NAME']} {os.environ['VERSION']} · {os.environ['CHANNEL']}**",
+              f"**{os.environ['DISPLAY_NAME']} {os.environ['VERSION']} · {os.environ['CHANNEL']} (Linux arm64)**",
               '',
               f"Divergence meter: `{os.environ['DIVERGENCE']}%` — the worldline this build sits on, "
               'measured as the lines moved since the upstream fork point.',
@@ -492,8 +495,8 @@ jobs:
               '**Linux arm64 only.** Extract and run:',
               '',
               '```sh',
-              'tar -xzf anImestream-*.tar.gz',
-              'cd anImestream-*/ && ./animestream',
+              f"tar -xzf {os.environ['BUNDLE_NAME']}",
+              f"cd {os.environ['BUNDLE_NAME'].removesuffix('.tar.gz')}/ && ./{os.environ['BINARY_NAME']}",
               '```',
               '',
               'Requires the GTK runtime and the libraries the player links against:',
