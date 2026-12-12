@@ -28,6 +28,57 @@ A web page can legitimately:
 - serve an `itms-services://` manifest for an IPA **the user has already signed
   themselves** — that is how AltStore-style installers work.
 
+## Free, and easy: pick two
+
+"Free", "installable by someone non-technical", and "one tap from a web page" do
+not coexist on iOS. Without a paid Apple Developer Program membership there is no
+certificate you can sign with, and no service can sign for you without either
+their key or your Apple ID.
+
+The app is not the obstacle. `ios/Runner` has no entitlements file, no app
+groups, no push, no extensions and a 15.0 deployment target, so a free personal
+team signs it unchanged. The limits are Apple's: a 7-day certificate, 3 apps at
+a time, and no way to install without a signing step.
+
+### SideStore — best free path
+
+One-time computer step to generate a pairing file, then install and refresh
+on-device over a local VPN profile. No paid account, no AltServer on every
+refresh.
+
+- **User experience:** 10–15 minutes with a guide and a computer, then mostly
+  automatic for as long as the refresh keeps happening.
+- **Limits:** 7-day certificate, 3 apps, the VPN profile has to stay installed.
+  If refresh is missed the app stops launching until it is re-signed.
+- **Docs:** <https://sidestore.io>
+
+### TrollStore — only when the device qualifies
+
+Permanent, no expiry, no computer, no refresh — but it depends on a CoreTrust
+bug that only exists on **iOS 14.0–16.6.1 and 17.0**. Everything newer is out.
+Tell users to check Settings → General → About → Software Version first; for the
+ones inside the range it is by far the easiest install, for everyone else it is
+irrelevant.
+
+### AltStore Classic — worse than SideStore here
+
+Needs AltServer running on a computer on the same network every 7 days. Fine for
+someone with a PC that stays on, painful for everyone else.
+
+### The $99 answer
+
+TestFlight is the only one-tap path that does not depend on the user's
+willingness to follow a guide: 10,000 external testers, a public link, builds
+that expire after 90 days, a light beta review. One paid membership covers
+TestFlight, Ad Hoc and the App Store at once, so it is the single thing that
+converts "guide" into "link".
+
+Apple's fee waivers cover nonprofits, accredited schools and government bodies,
+not individuals or GPL projects, so a donation goal is the realistic route. If
+the project has any user base at all, $99/yr is a small, one-time-per-year ask —
+and it is cheaper than the support burden of a certificate service that gets
+revoked.
+
 ## The certificate-and-DNS route
 
 Sites like `applejr.net` are not a signing authority. They redistribute Apple
@@ -68,11 +119,13 @@ trust a DNS override".
 ## Recommendation
 
 1. Keep shipping the unsigned IPA with a SHA-256 next to it.
-2. Get a paid Apple Developer account if there is not one yet, and run a
-   TestFlight public link for the people who want one-tap. That is the ceiling
-   for legitimate convenience on iOS.
-3. Document AltStore/SideStore as the no-account path, including the 7-day
-   refresh for free Apple IDs.
+2. Write one `ios-install` page with two paths: **SideStore** (free, one-time
+   computer, explain the 7-day refresh honestly) and **TestFlight** (link it the
+   day the membership exists). Tell users to check their iOS version for
+   TrollStore first — for 14.0–16.6.1 and 17.0 it is a one-tap permanent install.
+3. Treat the $99 membership as a funding goal, not a permanent no. It is the
+   only thing that turns the guide into a link, and it is one line on a Ko-fi or
+   GitHub Sponsors page.
 4. Never ship, link, or recommend a DNS profile or a third-party certificate.
    If a user asks why, point at the revocation paragraph above.
 
