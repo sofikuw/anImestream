@@ -442,6 +442,19 @@ jobs:
             DEB_VERSION="${BASE}~${CHANNEL}"
           fi
 
+          # GitHub rewrites release asset names it considers unsafe, turning `~`
+          # into `.`. A `~` in the filename would therefore leave the published
+          # .sha256 pointing at a file that does not exist, so the filename uses
+          # `-` while the control field keeps `~` for the version ordering. The
+          # guard below fails the build if a future version introduces another
+          # character the API would rewrite.
+          DEB="${PKG}_${DEB_VERSION//\~/-}_${ARCH}.deb"
+          case "$DEB" in
+            *[!A-Za-z0-9._-]*)
+              echo "GitHub would sanitise this asset name: $DEB"
+              exit 1 ;;
+          esac
+
           # Debian 13 renamed gtk3 to libgtk-3-0t64; Debian 12 and Ubuntu keep
           # libgtk-3-0. Depends alternatives keep one .deb installable on both.
           cat > "$ROOT/DEBIAN/control" <<EOF
@@ -495,7 +508,6 @@ jobs:
           StartupWMClass=$BINARY_NAME
           EOF
 
-          DEB="${PKG}_${DEB_VERSION}_${ARCH}.deb"
           dpkg-deb --root-owner-group --build "$ROOT" "release-files/$DEB"
           ( cd release-files && sha256sum "$DEB" > "$DEB.sha256" )
 

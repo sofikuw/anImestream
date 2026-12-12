@@ -255,7 +255,12 @@ is not, the fix is to generate `shlibs:Depends` instead of hand-listing.
 
 The Debian version is derived from `pubspec.yaml` with `~` for a prerelease
 (`1.2.12~beta` sorts *below* `1.2.12`), so installing a stable release later is
-an upgrade rather than a downgrade prompt.
+an upgrade rather than a downgrade prompt. The filename cannot carry that `~`:
+GitHub rewrites release asset names it considers unsafe, replacing `~` with `.`,
+which would leave the published `.sha256` naming a file that does not exist. So
+the file is `divergent_1.2.12-beta_arm64.deb` while the control field stays
+canonical, and the step fails if a future version introduces another character
+the API would rewrite.
 
 **Runtime packages are the user's.** The portable tarball declares nothing, so
 the release body names the same libraries the `.deb` pulls in:
