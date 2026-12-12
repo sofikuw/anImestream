@@ -1,0 +1,528 @@
+name: Build and Release Linux (arm64)
+
+# The Linux half of the branch/channel scheme build-android.yml and
+# build-ios.yml implement: pick a branch and a release channel, get a runnable
+# bundle and a GitHub Release. Each version and channel owns one rolling tag, so
+# re-running replaces that release instead of piling up a new one per build.
+#
+# WHY A THIRD WORKFLOW
+#
+# Same reason the other two are separate: a Linux build shares no step with an
+# APK or an IPA beyond checkout, and it needs a different runner. Joining them
+# would put a native compile behind a macOS queue.
+#
+# WHY THE SDK IS CLONED INSTEAD OF DOWNLOADED
+#
+# There is no arm64 Linux Flutter SDK archive. `releases_linux.json` publishes a
+# single x64 tarball per version (`dart_sdk_arch: x64`), and the arm64-named
+# paths 404. What does exist is every arm64 artifact the SDK's own bootstrap
+# asks for: `bin/internal/update_dart_sdk.sh` maps `aarch64` to
+# `dart-sdk-linux-arm64.zip`, and the engine publishes `linux-arm64/artifacts.zip`.
+# So a `git clone` of the SDK bootstraps itself correctly on an arm64 host while
+# the release tarball cannot. That is the whole reason this job runs on
+# `ubuntu-24.04-arm` rather than cross-compiling from x64 -- `flutter build
+# linux` derives its target platform from the host (`build_linux.dart` switches
+# on `HostPlatform`), so an x64 host cannot emit an arm64 bundle even with a
+# cross toolchain installed.
+#
+# WHY linux/ IS GENERATED, NOT COMMITTED
+#
+# The runner is a dozen files of Flutter-generated C++/CMake that change shape
+# between SDK versions and carry no identity of their own: the display name and
+# application id are patched in below from branches/<branch>/identity.env. A
+# committed copy would silently rot against FLUTTER_VERSION; regenerating it on
+# every build cannot.
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Branch to build
+        required: true
+        type: choice
+        options:
+          - divergent
+          - master
+        default: divergent
+      release_channel:
+        description: 'Release channel (anything but stable publishes as a prerelease)'
+        required: true
+        type: choice
+        options:
+          - stable
+          - prerelease
+          - beta
+          - alpha
+        default: beta
+      tag_name:
+        description: Existing tag to build instead of the branch tip (optional)
+        required: false
+        type: string
+        default: ''
+      create_release:
+        description: Create a GitHub Release
+        required: false
+        type: boolean
+        default: true
+  push:
+    # The prefixed tags are the rolling, platform-specific CI channels. A store
+    # tag (v*) belongs to the Android workflow: F-Droid and IzzyOnDroid read it,
+    # and a Linux tarball has no business in that release.
+    tags:
+      - 'linux-v*'
+      - 'divergent-linux-v*'
+
+env:
+  # Pinned to the same SDK the Android and iOS jobs use. A Linux bundle built
+  # from a different engine is a different program, and the three releases are
+  # supposed to be one version of it.
+  FLUTTER_VERSION: '3.47.1'
+
+jobs:
+  build-linux:
+    name: Build Linux arm64 bundle
+    # GitHub's arm64 runner, free for public repositories. If this label ever
+    # stops resolving the job does not fall back to emulation -- it fails, which
+    # is the correct outcome: a qemu build of a 1.5 GB SDK is not a release.
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.version.outputs.build }}
+      channel: ${{ steps.version.outputs.channel }}
+      tag: ${{ steps.version.outputs.tag }}
+      release_title: ${{ steps.version.outputs.release_title }}
+      bundle_name: ${{ steps.version.outputs.bundle_name }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+      sha: ${{ steps.version.outputs.sha }}
+      artifact_name: ${{ steps.identity.outputs.artifact_name }}
+      display_name: ${{ steps.identity.outputs.display_name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch || github.ref }}
+          fetch-depth: 0
+
+      - name: Select source tag
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.tag_name != '' }}
+        env:
+          TAG_NAME: ${{ inputs.tag_name }}
+        run: |
+          git check-ref-format "refs/tags/$TAG_NAME"
+          git rev-parse --verify "refs/tags/$TAG_NAME" > /dev/null ||
+            git fetch --depth 1 origin "refs/tags/$TAG_NAME:refs/tags/$TAG_NAME"
+          git checkout --detach "refs/tags/$TAG_NAME"
+
+      - name: Resolve branch identity
+        id: identity
+        shell: bash
+        run: |
+          BRANCH="${{ inputs.branch }}"
+          if [ -z "$BRANCH" ]; then
+            # A pushed tag carries its branch in its prefix; the unprefixed
+            # `linux-v*` channel is the upstream-tracking one.
+            case "${GITHUB_REF_NAME:-}" in
+              divergent-linux-*) BRANCH="divergent" ;;
+              *)                 BRANCH="master" ;;
+            esac
+          fi
+
+          DESCRIPTOR="branches/${BRANCH}/identity.env"
+          if [ ! -f "$DESCRIPTOR" ]; then
+            echo "No identity for branch '$BRANCH': $DESCRIPTOR is missing."
+            exit 1
+          fi
+
+          set -a
+          # shellcheck source=/dev/null
+          . "$DESCRIPTOR"
+          set +a
+
+          # Linux has no equivalent of an applicationId that a store checks, but
+          # the GApplication id is what the desktop shell groups windows and .desktop
+          # entries by, so it follows the same identity as the other platforms.
+          APP_ID="${APPLICATION_ID:-com.sofikuw.animestream}"
+
+          if [ "$BRANCH" = "master" ]; then
+            TAG_PREFIX="linux-"
+            BUNDLE_BASENAME="anImestream"
+            BINARY_NAME="animestream"
+            ARTIFACT_NAME="anImestream-linux"
+          else
+            TAG_PREFIX="${BRANCH}-linux-"
+            BUNDLE_BASENAME="anImestream-${BRANCH}"
+            BINARY_NAME="${BRANCH}"
+            ARTIFACT_NAME="anImestream-${BRANCH}-linux"
+          fi
+
+          {
+            echo "name=$BRANCH"
+            echo "display_name=$DISPLAY_NAME"
+            echo "app_id=$APP_ID"
+            echo "binary_name=$BINARY_NAME"
+            echo "basename=$BUNDLE_BASENAME"
+            echo "tag_prefix=$TAG_PREFIX"
+            echo "artifact_name=$ARTIFACT_NAME"
+            echo "apply_identity=$APPLY_IDENTITY"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "branch:       $BRANCH"
+          echo "display name: $DISPLAY_NAME"
+          echo "app id:       $APP_ID"
+          echo "binary:       $BINARY_NAME"
+
+      # The GTK headers Flutter's runner needs, plus one dev package per plugin
+      # that has native code on Linux. A missing dev package here fails in CMake
+      # during configure, which is cheap; a missing *runtime* package fails on
+      # the user's machine, which is why they are named in the release notes.
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang \
+            cmake \
+            ninja-build \
+            pkg-config \
+            libgtk-3-dev \
+            libblkid-dev \
+            liblzma-dev \
+            libjsoncpp-dev \
+            libsecret-1-dev \
+            libsqlite3-dev \
+            libass-dev \
+            libwebkit2gtk-4.1-dev
+
+      - name: Cache the Flutter SDK
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.flutter-sdk
+          key: flutter-sdk-${{ env.FLUTTER_VERSION }}-linux-arm64-v1
+
+      # Cloned rather than unpacked: see the header. The first run downloads the
+      # arm64 Dart SDK and the linux-arm64 engine artifacts (~1.5 GB); the cache
+      # above exists so later builds do not.
+      - name: Set up Flutter
+        run: |
+          if [ ! -x .flutter-sdk/bin/flutter ]; then
+            git clone --depth 1 --branch "$FLUTTER_VERSION" \
+              https://github.com/flutter/flutter.git .flutter-sdk
+          fi
+          echo "$GITHUB_WORKSPACE/.flutter-sdk/bin" >> "$GITHUB_PATH"
+
+      - name: Precache the arm64 toolchain
+        run: |
+          flutter --version
+          flutter config --no-analytics
+          flutter config --enable-linux-desktop
+          flutter precache --linux
+          # The failure this guards against is an x64 SDK reaching an arm64
+          # host, which otherwise only shows up as an opaque exec format error
+          # halfway through the build.
+          [ "$(uname -m)" = "aarch64" ] || { echo "expected an arm64 host, got $(uname -m)"; exit 1; }
+          dart --version
+          flutter doctor -v 2>&1 | sed -n '/Flutter version/,+3p' || true
+
+      # flutter create only adds the platform directory and never overwrites an
+      # existing file, so pubspec.yaml and lib/ are untouched.
+      - name: Generate the Linux runner
+        env:
+          APP_ID: ${{ steps.identity.outputs.app_id }}
+          BINARY_NAME: ${{ steps.identity.outputs.binary_name }}
+          DISPLAY_NAME: ${{ steps.identity.outputs.display_name }}
+        run: |
+          flutter create --platforms=linux \
+            --project-name animestream \
+            --org com.sofikuw \
+            .
+
+          for f in linux/CMakeLists.txt linux/runner/my_application.cc; do
+            [ -f "$f" ] || { echo "flutter create did not produce $f"; exit 1; }
+          done
+
+          sed -i "s|set(APPLICATION_ID \"[^\"]*\")|set(APPLICATION_ID \"${APP_ID}\")|" linux/CMakeLists.txt
+          sed -i "s|set(BINARY_NAME \"[^\"]*\")|set(BINARY_NAME \"${BINARY_NAME}\")|" linux/CMakeLists.txt
+          # Both the header bar and the window title carry the display name.
+          sed -i "s|\"animestream\"|\"${DISPLAY_NAME}\"|g" linux/runner/my_application.cc
+
+          grep -q "set(APPLICATION_ID \"${APP_ID}\")" linux/CMakeLists.txt ||
+            { echo "APPLICATION_ID patch did not apply"; exit 1; }
+          grep -q "set(BINARY_NAME \"${BINARY_NAME}\")" linux/CMakeLists.txt ||
+            { echo "BINARY_NAME patch did not apply"; exit 1; }
+          grep -q "\"${DISPLAY_NAME}\"" linux/runner/my_application.cc ||
+            { echo "window title patch did not apply"; exit 1; }
+
+          grep -nE "APPLICATION_ID|BINARY_NAME" linux/CMakeLists.txt | head -5
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Apply branch identity
+        if: ${{ steps.identity.outputs.apply_identity == 'true' }}
+        run: bash branches/apply-identity.sh "${{ steps.identity.outputs.name }}"
+
+      # Same four values the APK build injects. Without them the account and
+      # comments screens compile but point at nothing.
+      - name: Prepare Dart defines
+        env:
+          KITSU_CLIENT_SECRET: ${{ secrets.KITSU_CLIENT_SECRET }}
+          KITSU_CLIENT_ID: ${{ secrets.KITSU_CLIENT_ID }}
+          COMMENTUM_API_URL: ${{ secrets.COMMENTUM_API_URL }}
+          DISCORD_APP_ID: ${{ secrets.DISCORD_APP_ID }}
+        run: |
+          jq -n \
+            --arg KITSU_CLIENT_SECRET "$KITSU_CLIENT_SECRET" \
+            --arg KITSU_CLIENT_ID "$KITSU_CLIENT_ID" \
+            --arg COMMENTUM_API_URL "$COMMENTUM_API_URL" \
+            --arg DISCORD_APP_ID "$DISCORD_APP_ID" \
+            '{
+              KITSU_CLIENT_SECRET: $KITSU_CLIENT_SECRET,
+              KITSU_CLIENT_ID: $KITSU_CLIENT_ID,
+              COMMENTUM_API_URL: $COMMENTUM_API_URL,
+              DISCORD_APP_ID: $DISCORD_APP_ID
+            }' > "$RUNNER_TEMP/animestream-dart-defines.json"
+
+      - name: Version and release tag
+        id: version
+        shell: bash
+        env:
+          INPUT_TAG_NAME: ${{ inputs.tag_name }}
+          INPUT_CHANNEL: ${{ inputs.release_channel }}
+          TAG_PREFIX: ${{ steps.identity.outputs.tag_prefix }}
+          BUNDLE_BASENAME: ${{ steps.identity.outputs.basename }}
+          DISPLAY_NAME: ${{ steps.identity.outputs.display_name }}
+        run: |
+          VERSION=$(sed -n 's/^version: \([^+]*\).*/\1/p' pubspec.yaml | head -n1)
+          BUILD_NUMBER=$(sed -n 's/^version: [^+]*+\([0-9][0-9]*\).*/\1/p' pubspec.yaml | head -n1)
+          if [ -z "$VERSION" ]; then
+            echo "Could not read version from pubspec.yaml"
+            exit 1
+          fi
+          BUILD_NUMBER="${BUILD_NUMBER:-0}"
+          CHANNEL="${INPUT_CHANNEL:-stable}"
+
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          elif [ -n "$INPUT_TAG_NAME" ]; then
+            TAG="$INPUT_TAG_NAME"
+          else
+            TAG="${TAG_PREFIX}v${VERSION}-${CHANNEL}"
+          fi
+
+          # A pushed channel tag may carry an older serial, so read it back when
+          # it has one; otherwise the run number is the serial.
+          BUILD="${BUILD:-$(printf '%s' "$TAG" | sed -n 's/.*\.\([0-9][0-9]*\)$/\1/p')}"
+          BUILD="${BUILD:-$(printf '%03d' "${GITHUB_RUN_NUMBER:-0}")}"
+
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ -z "$INPUT_CHANNEL" ]; then
+            case "$VERSION" in
+              *-*) PRERELEASE=true ;;
+              *)   PRERELEASE=false ;;
+            esac
+          elif [ "$CHANNEL" = "stable" ]; then
+            PRERELEASE=false
+          else
+            PRERELEASE=true
+          fi
+
+          # A pushed tag already carries its stage in VERSION, so the file name
+          # must not repeat it.
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ -z "$INPUT_CHANNEL" ]; then
+            case "$VERSION" in
+              *-alpha*) BUILD_CHANNEL=alpha ;;
+              *-beta*)  BUILD_CHANNEL=beta ;;
+              *-rc*)    BUILD_CHANNEL=rc ;;
+              *)        BUILD_CHANNEL=stable ;;
+            esac
+          else
+            BUILD_CHANNEL="$CHANNEL"
+          fi
+
+          SLUG=""
+          [ "$CHANNEL" = "stable" ] || SLUG="-${CHANNEL}"
+          BUNDLE_NAME="${BUNDLE_BASENAME}-${VERSION}${SLUG}-linux-arm64.tar.gz"
+
+          {
+            echo "version=$VERSION"
+            echo "build_number=$BUILD_NUMBER"
+            echo "build=$BUILD"
+            echo "tag=$TAG"
+            echo "sha=$(git rev-parse HEAD)"
+            echo "prerelease=$PRERELEASE"
+            echo "channel=$BUILD_CHANNEL"
+            echo "bundle_name=$BUNDLE_NAME"
+            echo "release_title=${DISPLAY_NAME} ${VERSION} · ${CHANNEL} (Linux arm64)"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "tag:     $TAG"
+          echo "title:   ${DISPLAY_NAME} ${VERSION} · ${CHANNEL} (Linux arm64)"
+          echo "bundle:  $BUNDLE_NAME"
+
+      - name: Build the bundle
+        run: |
+          flutter build linux \
+            --release \
+            --dart-define-from-file="$RUNNER_TEMP/animestream-dart-defines.json" \
+            --dart-define=BUILD_TAG=${{ steps.version.outputs.tag }} \
+            --dart-define=APP_CHANNEL=${{ steps.version.outputs.channel }} \
+            --dart-define=BUILD_SERIAL=${{ steps.version.outputs.build }} \
+            --build-number=${{ steps.version.outputs.build_number }} \
+            --build-name=${{ steps.version.outputs.version }}
+
+          file build/linux/arm64/release/bundle/* 2>/dev/null || true
+          # Everything in the bundle must be arm64; a stray x64 object would
+          # only surface as a crash on the user's machine.
+          BUNDLE=build/linux/arm64/release/bundle
+          if file "$BUNDLE"/* "$BUNDLE"/lib/* 2>/dev/null | grep -qE 'x86-64|Intel 80386'; then
+            file "$BUNDLE"/* "$BUNDLE"/lib/* | grep -E 'x86-64|Intel 80386'
+            echo "x86 objects in an arm64 bundle"
+            exit 1
+          fi
+
+      - name: Package the bundle
+        env:
+          BUNDLE_NAME: ${{ steps.version.outputs.bundle_name }}
+          BINARY_NAME: ${{ steps.identity.outputs.binary_name }}
+        run: |
+          mkdir -p release-files
+          BUNDLE=build/linux/arm64/release/bundle
+
+          # GPL-3.0 requires the licence text to travel with a binary build.
+          cp LICENSE "$BUNDLE/LICENSE"
+
+          TOP="${BUNDLE_NAME%.tar.gz}"
+          tar -C build/linux/arm64/release \
+            --transform "s,^bundle,${TOP}," \
+            -czf "release-files/${BUNDLE_NAME}" bundle
+
+          ( cd release-files && sha256sum "${BUNDLE_NAME}" > "${BUNDLE_NAME}.sha256" )
+
+          echo "Binary: ${TOP}/${BINARY_NAME}"
+          ls -lh release-files
+          tar -tzf "release-files/${BUNDLE_NAME}" | head -5
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.identity.outputs.artifact_name }}
+          path: |
+            release-files/*.tar.gz
+            release-files/*.sha256
+          if-no-files-found: error
+
+  create-release:
+    needs: build-linux
+    if: ${{ github.event_name == 'push' || inputs.create_release == true }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout the built commit
+        uses: actions/checkout@v4
+        with:
+          # The SHA the bundle was built from, not the workflow's ref: a branch
+          # can move while the build runs, and the tag must land on the code
+          # that was actually compiled.
+          ref: ${{ needs.build-linux.outputs.sha }}
+          fetch-depth: 0
+
+      - name: Download the bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build-linux.outputs.artifact_name }}
+          path: release-files
+
+      - name: Push the tag
+        run: |
+          git tag -f "${{ needs.build-linux.outputs.tag }}" "${{ needs.build-linux.outputs.sha }}"
+          git push -f origin "refs/tags/${{ needs.build-linux.outputs.tag }}"
+
+      - name: Generate release notes
+        shell: bash
+        env:
+          TAG: ${{ needs.build-linux.outputs.tag }}
+          VERSION: ${{ needs.build-linux.outputs.version }}
+          CHANNEL: ${{ needs.build-linux.outputs.channel }}
+          DISPLAY_NAME: ${{ needs.build-linux.outputs.display_name }}
+        run: |
+          if PREV=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null); then
+            RANGE="${PREV}..${TAG}"
+          else
+            RANGE="${TAG}"
+          fi
+          git log "$RANGE" --max-count=50 --pretty=format:'%s' > changes.txt
+
+          # Same computed value the other two workflows put in their bodies; it
+          # is never hardcoded. This job does not rewrite the README -- the
+          # Android release owns that file and two writers would race.
+          DIVERGENCE="$(bash scripts/divergence.sh)"
+          export DIVERGENCE
+
+          python3 - <<'PY'
+          import os
+          import re
+
+          subjects = [line.strip() for line in open('changes.txt', encoding='utf-8') if line.strip()]
+          sections = {'Added': [], 'Changed': [], 'Fixed': [], 'Removed': [], 'Other': []}
+
+          for line in subjects:
+              subject = re.sub(r'^[A-Za-z]+(\([^)]*\))?!?:\s*', '', line)
+              subject = subject[:1].upper() + subject[1:]
+              if re.search(r'\b(remove|removed|delete|deleted|drop|dropped)\b', subject, re.I):
+                  key = 'Removed'
+              elif line.startswith('feat'):
+                  key = 'Added'
+              elif line.startswith('fix'):
+                  key = 'Fixed'
+              elif line.startswith(('refactor', 'perf', 'style', 'build', 'revert')):
+                  key = 'Changed'
+              elif line.startswith(('docs', 'chore', 'ci', 'test')):
+                  key = 'Other'
+              else:
+                  key = 'Changed'
+              sections[key].append(subject)
+
+          out = [
+              f"**{os.environ['DISPLAY_NAME']} {os.environ['VERSION']} · {os.environ['CHANNEL']}**",
+              '',
+              f"Divergence meter: `{os.environ['DIVERGENCE']}%` — the worldline this build sits on, "
+              'measured as the lines moved since the upstream fork point.',
+              '',
+              '**Linux arm64 only.** Extract and run:',
+              '',
+              '```sh',
+              'tar -xzf anImestream-*.tar.gz',
+              'cd anImestream-*/ && ./animestream',
+              '```',
+              '',
+              'Requires the GTK runtime and the libraries the player links against:',
+              '',
+              '```sh',
+              'sudo apt install libgtk-3-0 libsecret-1-0 libass9 libwebkit2gtk-4.1-0 libsqlite3-0',
+              '```',
+              '',
+              'The `.sha256` next to the tarball is the checksum of that exact file.',
+          ]
+          for name in ('Added', 'Changed', 'Fixed', 'Removed', 'Other'):
+              if sections[name]:
+                  out += ['', f'**{name}**', '']
+                  out += [f'- {item}' for item in sections[name]]
+          open('release-notes.md', 'w', encoding='utf-8').write('\n'.join(out) + '\n')
+          PY
+          cat release-notes.md
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.build-linux.outputs.tag }}
+          name: ${{ needs.build-linux.outputs.release_title }}
+          body_path: release-notes.md
+          draft: false
+          prerelease: ${{ needs.build-linux.outputs.prerelease }}
+          files: |
+            release-files/*.tar.gz
+            release-files/*.sha256
+          fail_on_unmatched_files: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

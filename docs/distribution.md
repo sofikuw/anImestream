@@ -204,3 +204,46 @@ There is no store listing on iOS. `build-ios.yml` publishes an unsigned IPA, and
 the user signs it with their own identity. [`ios-distribution.md`](ios-distribution.md)
 covers the channels that work (TestFlight, Ad Hoc, AltStore/SideStore) and why
 certificate-and-DNS install services do not.
+
+## Linux (arm64)
+
+`.github/workflows/build-linux.yml` publishes a
+`Divergent <version> · <channel> (Linux arm64)` release containing
+`…-linux-arm64.tar.gz` and its `.sha256`. Tags are
+`divergent-linux-v<version>-<channel>` (`linux-v…` for `master`), matching the
+iOS channel tags. There is no Linux store tag: nothing distributes this but the
+release itself.
+
+Four things about the channel are not obvious.
+
+**There is no arm64 Linux Flutter SDK archive.** `releases_linux.json` publishes
+a single x64 tarball per version (`dart_sdk_arch: x64`), and every arm64-named
+path 404s. The pieces that *do* exist are the ones the SDK asks for at bootstrap:
+`bin/internal/update_dart_sdk.sh` maps `aarch64` to `dart-sdk-linux-arm64.zip`,
+and the engine publishes `linux-arm64/artifacts.zip`. So the job clones the SDK
+on an arm64 runner and lets it bootstrap itself. Cross-building from x64 is not
+an option — `flutter build linux` takes its target platform from `HostPlatform`,
+so an x64 host cannot emit an arm64 bundle even with a cross toolchain.
+
+**`linux/` is generated, not committed.** The runner is Flutter-generated
+C++/CMake that changes between SDK versions, and it carries no identity of its
+own. The build runs `flutter create --platforms=linux`, then patches
+`APPLICATION_ID`, `BINARY_NAME` and the window title from
+`branches/<branch>/identity.env`. A committed copy would rot against the pinned
+`FLUTTER_VERSION`.
+
+**The runner must be arm64.** `ubuntu-24.04-arm`, free for public repositories.
+If that label ever stops resolving the job fails rather than falling back to
+emulation, which is the correct outcome for a 1.5 GB SDK.
+
+**Runtime packages are the user's.** The bundle links against the system GTK,
+libsecret, libass and the webview the plugins use, and nothing in a tarball
+declares that:
+
+```sh
+sudo apt install libgtk-3-0 libsecret-1-0 libass9 libwebkit2gtk-4.1-0 libsqlite3-0
+```
+
+The release body says the same thing. If this ever becomes more than a test
+channel, a `.deb` with real `Depends:` is the right shape — a tarball cannot
+express a dependency.
