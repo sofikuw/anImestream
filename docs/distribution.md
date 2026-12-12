@@ -197,3 +197,10 @@ will have. Fix them in the order above.
 - [ ] F-Droid metadata `CurrentVersion` / `CurrentVersionCode` updated.
 - [ ] F-Droid MR opened (or checkupdates picked up the tag).
 - [ ] IzzyOnDroid inclusion request opened.
+
+## iOS
+
+There is no store listing on iOS. `build-ios.yml` publishes an unsigned IPA, and
+the user signs it with their own identity. [`ios-distribution.md`](ios-distribution.md)
+covers the channels that work (TestFlight, Ad Hoc, AltStore/SideStore) and why
+certificate-and-DNS install services do not.
