@@ -17,13 +17,13 @@ name: Build and Release Android
 # WHERE THE ANDROID PROJECT COMES FROM
 #
 # android/ is committed on this branch, with its Gradle wrapper, because the
-# store recipes build a tag with no network-dependent "generate the wrapper"
-# step. The branch's identity (label, applicationId, mint icons and splash) is
-# committed too, so `flutter build apk --release` from the tag is already the
-# F-Droid/IzzyOnDroid build. branches/apply-identity.sh is still run below when
-# a branch opts into it; on divergent it is idempotent.
+# release builds need no network-dependent "generate the wrapper" step. The
+# branch's identity (label, applicationId, mint icons and splash) is committed,
+# so `flutter build apk --release` from the tag is already the release build.
+# branches/apply-identity.sh is still run below when a branch opts into it; on
+# divergent it is idempotent.
 #
-# The CI channel tags use this workflow's release machinery. The store tags
+# The CI channel tags use this workflow's release machinery. Release tags
 # (vX.Y.Z) are immutable and produced by scripts/release.sh; see
 # docs/releasing.md.
 
@@ -64,10 +64,9 @@ on:
         type: boolean
         default: true
   push:
-    # 'v*' is the store tag (v1.2.12): stable, immutable, and the tag F-Droid
-    # and IzzyOnDroid follow. This workflow owns the store release: one tag, one
-    # GitHub Release, containing the APKs and the curated changelog. The
-    # prefixed tags are the rolling, platform-specific CI channels.
+    # 'v*' is the release tag (v1.2.12): stable, immutable. This workflow owns
+    # the release: one tag, one GitHub Release with the APKs and the curated
+    # changelog. The prefixed tags are the rolling, platform-specific CI channels.
     tags:
       - 'v*'
       - 'android-v*'
@@ -130,7 +129,7 @@ jobs:
         run: |
           BRANCH="${{ inputs.branch }}"
           if [ -z "$BRANCH" ]; then
-            # A pushed tag carries its branch in its prefix. A store tag (v*)
+            # A pushed tag carries its branch in its prefix. A release tag (v*)
             # is always cut from the divergent branch; the prefixed tags are
             # the CI-only channels.
             case "${GITHUB_REF_NAME:-}" in
@@ -267,8 +266,8 @@ jobs:
           BUILD_NUMBER="${BUILD_NUMBER:-0}"
           CHANNEL="${INPUT_CHANNEL:-stable}"
 
-          # A store tag is `vX.Y.Z`. It is stable, immutable, and the tag F-Droid
-          # and IzzyOnDroid follow. Everything else is a rolling CI channel.
+          # A release tag is `vX.Y.Z`. It is stable, immutable. Everything else
+          # is a rolling CI channel.
           STORE_TAG=false
           if [ "$GITHUB_EVENT_NAME" = "push" ]; then
             TAG="${GITHUB_REF#refs/tags/}"
@@ -288,12 +287,11 @@ jobs:
           if [ "$STORE_TAG" = true ]; then
             if [ "$TAG" != "v${VERSION}" ]; then
               echo "Store tag $TAG does not match pubspec.yaml version $VERSION"
-              echo "A store tag must be exactly v<version>; bump pubspec.yaml first."
+              echo "A release tag must be exactly v<version>; bump pubspec.yaml first."
               exit 1
             fi
-            # The store versionCode is the +build in pubspec.yaml, never the run
-            # number. F-Droid builds the same tag from source and must produce
-            # the same versionCode as the APK IzzyOnDroid downloads.
+            # The release versionCode is the +build in pubspec.yaml, never the
+            # run number.
             BUILD="$BUILD_NUMBER"
             VERSION_CODE="$BUILD_NUMBER"
             CHANNEL="stable"
@@ -358,12 +356,11 @@ jobs:
           echo "channel:     $BUILD_CHANNEL"
           echo "versionCode: $VERSION_CODE"
           echo "prerelease:  $PRERELEASE"
-          echo "store tag:   $STORE_TAG"
+          echo "release tag:   $STORE_TAG"
 
-      # A store tag is the one tag the stores will build forever, so it is not
-      # allowed to disagree with the changelog, the Fastlane changelog or the
-      # F-Droid current-version fields.
-      - name: Verify store tag
+      # A release tag is immutable, so it is not allowed to disagree with the
+      # changelog or the Fastlane changelog.
+      - name: Verify release tag
         if: ${{ steps.version.outputs.store_tag == 'true' }}
         run: bash scripts/verify-release.sh "${{ steps.version.outputs.tag }}"
 
@@ -390,10 +387,9 @@ jobs:
             } > android/key.properties
             echo "Signed with the keystore from ANDROID_KEYSTORE_BASE64."
           elif [ "${STORE_TAG}" = "true" ]; then
-            # A store APK signed with a per-run key can never be upgraded, and
-            # IzzyOnDroid distributes exactly this file. Refuse rather than
-            # publish a release that strands every installed user.
-            echo "::error::A vX.Y.Z store tag requires ANDROID_KEYSTORE_BASE64. Set the permanent release key before tagging."
+            # A release APK signed with a per-run key can never be upgraded.
+            # Refuse rather than publish a release that strands every installed user.
+            echo "::error::A vX.Y.Z release tag requires ANDROID_KEYSTORE_BASE64. Set the permanent release key before tagging."
             exit 1
           else
             # Android refuses to install a build signed by a different key over an
@@ -515,7 +511,7 @@ jobs:
               echo "::error::$TAG points at $(git rev-parse "$TAG^{commit}"), not the built $SHA"
               exit 1
             fi
-            echo "store tag $TAG already published; leaving it untouched"
+            echo "release tag $TAG already published; leaving it untouched"
             exit 0
           fi
           git tag -f "$TAG"
@@ -548,7 +544,7 @@ jobs:
           import pathlib
           import re
 
-          # A store tag is documented by the curated changelog, not by whatever
+          # A release tag is documented by the curated changelog, not by whatever
           # commit subjects happened to land since the previous tag.
           store_changelog = None
           if os.environ.get('STORE_TAG') == 'true':
@@ -657,7 +653,7 @@ jobs:
           draft: false
           prerelease: ${{ needs.build-android.outputs.prerelease }}
           files: release-files/*.apk
-          # The rolling channel tags replace their assets. A store tag (v*) is
+          # The rolling channel tags replace their assets. A release tag (v*) is
           # immutable, so a rerun must not overwrite the published APKs.
           overwrite_files: ${{ !startsWith(needs.build-android.outputs.tag, 'v') }}
           # Fail loudly instead of publishing an empty release if the assets are missing.

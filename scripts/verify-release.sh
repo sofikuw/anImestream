@@ -1,14 +1,12 @@
 #!/usr/bin/env bash
 #
-# Verify that a store tag is internally consistent before the build runs.
+# Verify that a release tag is internally consistent before the build runs.
 #
 #   scripts/verify-release.sh v1.2.12
 #
 # Checks the tag is annotated, the tag matches pubspec.yaml, the changelog has
-# the version, the Fastlane changelog exists for that versionCode, and the
-# F-Droid metadata points at the same version. build-android.yml and
-# build-ios.yml run this for every v* tag, so a tag that would confuse the
-# stores fails here instead of after a 20-minute build.
+# the version, and the Fastlane changelog exists for that versionCode.
+# build-android.yml and build-ios.yml run this for every v* tag.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -64,18 +62,6 @@ except ET.ParseError as error:
 PY
 then
   exit 1
-fi
-
-META="fdroid/divergent.sofikuw.anImestream.yml"
-if [ -f "$META" ]; then
-  if ! grep -q "^CurrentVersion: $VERSION$" "$META"; then
-    echo "$META CurrentVersion does not match $VERSION" >&2
-    exit 1
-  fi
-  if ! grep -q "^CurrentVersionCode: $CODE$" "$META"; then
-    echo "$META CurrentVersionCode does not match $CODE" >&2
-    exit 1
-  fi
 fi
 
 echo "verified $TAG: version $VERSION, versionCode $CODE"

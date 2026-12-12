@@ -37,11 +37,11 @@
 
 ## Versioning
 
-- `version: X.Y.Z+N` in `pubspec.yaml` is the single source of truth. `X.Y.Z` is `versionName` and the store tag (`v1.2.12`); `+N` is `versionCode` and must increase for every release.
-- Cut a store release with `scripts/release.sh X.Y.Z` from a clean `divergent` tree. It bumps the version, writes the Fastlane changelog for the new versionCode, updates the F-Droid metadata, commits, and creates and pushes the annotated `vX.Y.Z` tag. See `docs/releasing.md`.
-- `v*` tags are immutable. The prefixed `divergent-android-v...` / `divergent-ios-v...` tags are rolling CI channels, not store releases.
-- For `v*`, the Android workflow passes the pubspec `+N` as `--build-number` (never the run number), so F-Droid's source build and IzzyOnDroid's APK share a versionCode.
-- Store release notes come from the `## [X.Y.Z]` section of `changelog.md`; channel releases are generated from commit subjects, so commits must keep the Conventional Commit prefix (`feat:`, `fix:`, `refactor:`, ...).
+- `version: X.Y.Z+N` in `pubspec.yaml` is the single source of truth. `X.Y.Z` is `versionName` and the release tag (`v1.2.12`); `+N` is `versionCode` and must increase for every release.
+- Cut a release with `scripts/release.sh X.Y.Z` from a clean `divergent` tree. It bumps the version, writes the Fastlane changelog for the new versionCode, commits, and creates and pushes the annotated `vX.Y.Z` tag. See `docs/releasing.md`.
+- `v*` tags are immutable. The prefixed `divergent-android-v...` / `divergent-ios-v...` / `divergent-linux-v...` tags are rolling CI channels, not release tags.
+- For `v*`, the Android workflow passes the pubspec `+N` as `--build-number` (never the run number).
+- Release notes come from the `## [X.Y.Z]` section of `changelog.md`; channel releases are generated from commit subjects, so commits must keep the Conventional Commit prefix (`feat:`, `fix:`, `refactor:`, ...).
 - Every release body opens with the divergence meter from `scripts/divergence.sh` (`1.<lines moved since the fork point>`), and the same value is written into the README badge. Never hardcode it in the notes or the badge; both must be computed at build time.
 
 ## Environment

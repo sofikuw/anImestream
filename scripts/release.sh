@@ -1,27 +1,21 @@
 #!/usr/bin/env bash
 #
-# Cut a store release of Divergent.
+# Cut a release of Divergent.
 #
 #   scripts/release.sh 1.2.13        # bump pubspec + N, tag v1.2.13, push
 #   scripts/release.sh patch         # same, patch-bumped
 #   scripts/release.sh --current     # tag the version already in pubspec.yaml
 #   scripts/release.sh --dry-run 1.2.13
 #
-# The version, the GitHub tag, the Fastlane changelog for the app's versionCode
-# and the F-Droid "current version" fields all move together here. That is the
-# point: F-Droid and IzzyOnDroid read those from the tag, so a hand-edited
-# version that disagrees with the tag is a store update that never arrives.
-#
-# This script does not build. Pushing the tag triggers build-android.yml (and
-# build-ios.yml); the resulting GitHub Release is what IzzyOnDroid consumes and
-# what F-Droid's UpdateCheckMode: Tags picks up.
+# The version, the GitHub tag and the Fastlane changelog for the app's
+# versionCode move together here. Pushing the tag triggers build-android.yml;
+# the resulting GitHub Release is the published artifact.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 RELEASE_BRANCH="${RELEASE_BRANCH:-divergent}"
-FDROID_META="fdroid/divergent.sofikuw.anImestream.yml"
 FASTLANE_CHANGELOGS="fastlane/metadata/android/en-US/changelogs"
 
 DRY_RUN=false
@@ -147,7 +141,7 @@ if [ "$DRY_RUN" = true ]; then
   if [ "$USE_CURRENT" = false ]; then
     echo "dry run: would update pubspec.yaml to $VERSION+$CODE"
   fi
-  echo "dry run: would refresh $FDROID_META and $FASTLANE_CHANGELOGS/$CODE.txt"
+  echo "dry run: would refresh $FASTLANE_CHANGELOGS/$CODE.txt"
   echo "dry run: would commit 'chore(release): $VERSION+$CODE' if anything changed and tag $TAG"
   [ "$DO_PUSH" = true ] && echo "dry run: would push HEAD:$RELEASE_BRANCH and $TAG"
   exit 0
@@ -176,31 +170,13 @@ PY
   echo "pubspec.yaml -> $VERSION+$CODE"
 fi
 
-python3 - "$FDROID_META" "$VERSION" "$CODE" <<'PY'
-import pathlib
-import re
-import sys
-
-path = pathlib.Path(sys.argv[1])
-if not path.exists():
-    print(f"{path} not found; skipping F-Droid current-version update")
-    raise SystemExit(0)
-text = path.read_text(encoding='utf-8')
-text, changed_v = re.subn(r'^CurrentVersion:.*$', f'CurrentVersion: {sys.argv[2]}', text, flags=re.M)
-text, changed_c = re.subn(r'^CurrentVersionCode:.*$', f'CurrentVersionCode: {sys.argv[3]}', text, flags=re.M)
-if not changed_v or not changed_c:
-    raise SystemExit(f'{path} is missing CurrentVersion/CurrentVersionCode')
-path.write_text(text, encoding='utf-8')
-print(f"{path} -> {sys.argv[2]} / {sys.argv[3]}")
-PY
-
 mkdir -p "$FASTLANE_CHANGELOGS"
 python3 scripts/changelog_section.py "$VERSION" --plain --limit 500 \
   >"$FASTLANE_CHANGELOGS/$CODE.txt"
 echo "$FASTLANE_CHANGELOGS/$CODE.txt"
 
 if [ -n "$(git status --porcelain)" ]; then
-  git add pubspec.yaml "$FDROID_META" "$FASTLANE_CHANGELOGS/$CODE.txt"
+  git add pubspec.yaml "$FASTLANE_CHANGELOGS/$CODE.txt"
   git commit -m "chore(release): $VERSION+$CODE"
 fi
 
