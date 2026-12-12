@@ -103,17 +103,6 @@ app can reach it.
 The app is not distributed through Google Play or the App Store. Release builds
 may be marked as prereleases while a channel is being tested.
 
-## Distribution
-
-| Channel | Status |
-| --- | --- |
-| [GitHub Releases](https://github.com/sofikuw/anImestream/releases) | Primary — signed APKs and Linux bundles |
-| [Obtainium](https://github.com/ImranR98/Obtainium) | Add `https://github.com/sofikuw/anImestream` as a source to install/update from GitHub Releases |
-
-Releases use immutable `vX.Y.Z` tags cut with
-[`scripts/release.sh`](scripts/release.sh), which keeps `pubspec.yaml`, the
-changelog and the Fastlane changelog in step. See [docs/releasing.md](docs/releasing.md)
-and [docs/distribution.md](docs/distribution.md).
 
 ## Requirements
 
