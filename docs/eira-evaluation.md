@@ -9,6 +9,40 @@ question is whether this fork should follow.
 below is met, and treat the provider *contract* (manifest, capability bridge,
 JSON shapes) as the stable part either way.
 
+## What Eira is not
+
+It is an embeddable scripting language, in the same category as Lua — not an app
+framework. There is no UI toolkit, no rendering, no platform bindings, no asset
+pipeline and no native code generation: the compiler emits bytecode for its own
+VM. An app written in Eira is not a thing you can build today; you build the app
+in Flutter/Swift/Kotlin and embed Eira for scripting, which is exactly what
+upstream wants for providers.
+
+Platform support is narrower than the language suggests. `eira_dart/hook/build.dart`
+maps exactly two targets — Windows x64 and Android arm64 — and throws
+`UnsupportedError` for everything else:
+
+| Target | `eira_dart` today |
+| --- | --- |
+| Android arm64-v8a | prebuilt `libeira_ffi.so` |
+| Android armeabi-v7a / x86_64 | unsupported |
+| iOS arm64 | unsupported |
+| Windows x64 | prebuilt DLL |
+| macOS / Linux | unsupported |
+
+So "runs on Android and iOS" is not a property it has yet. Android arm64 is the
+only mobile target, and the iOS half does not exist.
+
+There is also a packaging consequence for this fork: the hook downloads the
+prebuilt `.so` from a GitHub release at build time (SHA-pinned, with a
+`local_android_arm64_so` override). F-Droid builds from source, so an Eira
+dependency would have to compile the Rust crate inside the build and feed the
+override — a fetched binary would not pass review.
+
+Eira is GPLv3, which is compatible with this repo's GPL-3.0-only licence, but it
+inherits the usual GPLv3-versus-App-Store friction. That is a pre-existing
+property of the app, not something Eira introduces.
+
 ## Why not now
 
 | Area | JavaScript today | Eira today |
