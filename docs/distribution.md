@@ -208,13 +208,13 @@ certificate-and-DNS install services do not.
 ## Linux (arm64)
 
 `.github/workflows/build-linux.yml` publishes a
-`Divergent <version> · <channel> (Linux arm64)` release containing
-`…-linux-arm64.tar.gz` and its `.sha256`. Tags are
+`Divergent <version> · <channel> (Linux arm64)` release containing a `.deb`, a
+portable `-linux-arm64.tar.gz` and their `.sha256` files. Tags are
 `divergent-linux-v<version>-<channel>` (`linux-v…` for `master`), matching the
 iOS channel tags. There is no Linux store tag: nothing distributes this but the
 release itself.
 
-Four things about the channel are not obvious.
+Five things about the channel are not obvious.
 
 **There is no arm64 Linux Flutter SDK archive.** `releases_linux.json` publishes
 a single x64 tarball per version (`dart_sdk_arch: x64`), and every arm64-named
@@ -236,14 +236,33 @@ own. The build runs `flutter create --platforms=linux`, then patches
 If that label ever stops resolving the job fails rather than falling back to
 emulation, which is the correct outcome for a 1.5 GB SDK.
 
-**Runtime packages are the user's.** The bundle links against the system GTK,
-libsecret, libass and the webview the plugins use, and nothing in a tarball
-declares that:
+**The `.deb` is the artefact to hand to a person; the tarball is for a machine.**
+The package installs to `/opt/divergent` with a `/usr/bin/divergent` wrapper, a
+`.desktop` entry and the mint icon, and its `Depends:` is what a tarball cannot
+express:
+
+```
+libgtk-3-0 | libgtk-3-0t64, libsecret-1-0, libwebkit2gtk-4.1-0,
+libass9, libsqlite3-0, libstdc++6
+```
+
+The alternative is not decoration: Debian 13 renamed gtk3 to `libgtk-3-0t64` and
+made it `Provides: libgtk-3-0`, so one package installs on Debian 12 and 13 and
+on Ubuntu 22.04+. Nothing else is declared — `dpkg-shlibdeps` is not run, so the
+transitive glibc/pango/cairo dependencies arrive through `libgtk-3-0` rather
+than explicitly. That is deliberate while this is a test channel; the moment it
+is not, the fix is to generate `shlibs:Depends` instead of hand-listing.
+
+The Debian version is derived from `pubspec.yaml` with `~` for a prerelease
+(`1.2.12~beta` sorts *below* `1.2.12`), so installing a stable release later is
+an upgrade rather than a downgrade prompt.
+
+**Runtime packages are the user's.** The portable tarball declares nothing, so
+the release body names the same libraries the `.deb` pulls in:
 
 ```sh
 sudo apt install libgtk-3-0 libsecret-1-0 libass9 libwebkit2gtk-4.1-0 libsqlite3-0
 ```
 
-The release body says the same thing. If this ever becomes more than a test
-channel, a `.deb` with real `Depends:` is the right shape — a tarball cannot
-express a dependency.
+If this ever becomes more than a test channel, the next step is a repository
+(F-Droid-style, or a plain `apt` pool) rather than more tarball text.
