@@ -1,22 +1,16 @@
-import 'dart:convert';
-
 import 'package:animestream/core/anime/providers/providerDetails.dart';
 import 'package:animestream/core/data/providers.dart';
-import 'package:animestream/core/network/network.dart';
 
+/// Reads and writes installed provider records.
+///
+/// A provider is only ever installed from a catalog
+/// (`ProviderCatalogService`), which validates the manifest, downloads the
+/// source over pinned HTTPS and records its SHA-256. There is deliberately no
+/// "fetch a provider by identifier" path: the dart_eval era had one that pulled
+/// raw `.dart` files from a GitHub repo and executed them in-process, and it
+/// was removed for good reason. See `docs/extension-security.md`.
 class ProviderManager {
-  static const String _fileBaseUrl =
-      "https://raw.githubusercontent.com/frostnova721/provins/master/lib/providers/";
-
-  static const String _indexUrl =
-      "https://raw.githubusercontent.com/frostnova721/provins/master/index.json";
-
   final _providersPreferences = ProvidersPreferences();
-
-  /// Get the saved(Installed) provider's code.
-  Future<String?> getSavedProviderCode(String providerIdentifier) async {
-    return (await _providersPreferences.getProvider(providerIdentifier))?.code;
-  }
 
   /// Get an installed provider's complete manifest-backed details.
   Future<ProviderDetails?> getSavedProviderDetails(
@@ -38,23 +32,5 @@ class ProviderManager {
   /// Remove/Uninstall a provider.
   Future<void> removeProvider(ProviderDetails provider) async {
     return await _providersPreferences.removeProvider(provider.identifier);
-  }
-
-  /// Fetch the code for the provider from the repo.
-  Future<String?> fetchProviderCode(String providerIdentifier) async {
-    final url = _fileBaseUrl + "$providerIdentifier/$providerIdentifier.dart";
-    final res = await get(Uri.parse(url));
-    return res.statusCode == 200 ? res.body : null;
-  }
-
-  /// Yeah, fetch the repo.
-  Future<List<ProviderDetails>> fetchProvidersRepo() async {
-    final availableProviders = await get(Uri.parse(_indexUrl));
-    final List<dynamic> jsoned =
-        jsonDecode(availableProviders.body) as List<dynamic>;
-    final List<Map<String, dynamic>> mapped =
-        jsoned.map((e) => Map.from(e as Map).cast<String, dynamic>()).toList();
-    final classed = mapped.map((e) => ProviderDetails.fromMap(e)).toList();
-    return classed;
   }
 }

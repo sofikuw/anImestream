@@ -24,6 +24,41 @@ URLs and the reader/downloader fetches page images, because media normally lives
 on CDNs the manifest does not list. That path is still extension input and is
 constrained separately.
 
+## History: why not Dart providers
+
+Upstream's provider repository (`frostnova721/provins`) is a catalog of `.dart`
+files: an `index.json` with `name`, `version`, `icon`, `identifier` and
+`supportDownloads`, plus `lib/providers/<identifier>/<identifier>.dart` that
+imports `package:provins/classes.dart`, `package:http` and `package:html`.
+
+The app used to compile that source at runtime with `dart_eval` and bridge
+`http.get`/`http.post`, the HTML parser, and `package:provins/util.dart`
+(`getVal`, `storeVal`, `anilistSearch`). That path was removed upstream in
+`5c6c311` (May 2025) and the `d4rt` attempt after it in `224187e`; the fork
+deleted its client for that format rather than leave it unwired.
+
+It was removed because it was never a security boundary:
+
+- `dart_eval` interprets the source over the host's real object graph. A bridge
+  that returns a live `http.Response`, `Document`, or account object hands the
+  provider real methods, not data.
+- `getVal`/`storeVal` was app-wide persistent storage shared by every provider.
+- `anilistSearch` reached the signed-in account, which is the user's identity,
+  not the provider's data.
+- There was no host allowlist, no response cap, and no memory or time budget
+  beyond whatever the interpreter enforced.
+
+Do not revive it as a plugin mechanism. If Dart ever has to run untrusted code,
+that needs an OS process boundary — a separate `isolatedProcess` service or a
+companion app — not an in-process interpreter. Until then, JavaScript with
+QuickJS and the capability bridge above is the boundary.
+
+If upstream revives `provins` as the catalog for the plugin system, it has to
+converge on this format rather than the `index.json` above: per-provider
+`entrypoint`, `entrypointSha256`, `allowedHosts`, `contentTypes`, and the signed
+envelope described under [Open risks](#1-catalogs-are-unsigned--the-root-of-trust-is-the-url).
+`icon` must stop being an arbitrary remote URL the app loads.
+
 ## Boundary today
 
 | Control | Where |
