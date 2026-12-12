@@ -208,6 +208,11 @@ jobs:
         if: ${{ steps.identity.outputs.apply_identity == 'true' }}
         run: bash branches/apply-identity.sh "${{ steps.identity.outputs.name }}"
 
+      # Flutter parses the manifest itself and reports a malformed one with no
+      # line number, so this fails in seconds instead of after a Gradle build.
+      - name: Validate Android manifest
+        run: python3 -c "import xml.etree.ElementTree as E; E.parse('android/app/src/main/AndroidManifest.xml'); print('AndroidManifest.xml is well-formed')"
+
       # Regenerates the launcher icon and splash from lib/assets/icons/. The
       # inputs are committed and this is idempotent, so leaving it on means a
       # branch can never ship the previous branch's launcher or splash.

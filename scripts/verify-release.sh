@@ -49,6 +49,23 @@ if [ ! -s "$CHANGELOG" ]; then
   exit 1
 fi
 
+# Flutter parses AndroidManifest.xml before Gradle does, and a malformed
+# manifest fails the APK build with a message that names no line. Catch it here,
+# where the release is still cheap to fix.
+if ! python3 - <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+
+try:
+    ET.parse('android/app/src/main/AndroidManifest.xml')
+except ET.ParseError as error:
+    print(f'android/app/src/main/AndroidManifest.xml is not well-formed: {error}', file=sys.stderr)
+    sys.exit(1)
+PY
+then
+  exit 1
+fi
+
 META="fdroid/divergent.sofikuw.anImestream.yml"
 if [ -f "$META" ]; then
   if ! grep -q "^CurrentVersion: $VERSION$" "$META"; then

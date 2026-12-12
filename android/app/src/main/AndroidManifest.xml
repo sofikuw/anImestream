@@ -19,12 +19,12 @@
         android:banner="@drawable/banner"
         android:requestLegacyExternalStorage="true"
         android:allowBackup="false">
+        <!-- Keyed to applicationId, not namespace: two builds with different
+             install identities (Divergent and upstream) must not declare the
+             same provider authority or Android refuses to install the second
+             one. -->
         <provider
             android:name="androidx.core.content.FileProvider"
-            <!-- Keyed to applicationId, not namespace: two builds with
-                 different install identities (Divergent and upstream) must not
-                 declare the same provider authority or Android refuses to
-                 install the second one. -->
             android:authorities="${applicationId}.fileprovider"
             android:exported="false"
             android:grantUriPermissions="true">

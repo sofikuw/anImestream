@@ -214,6 +214,14 @@ git tag -a "$TAG" -F "$TAG_MESSAGE"
 rm -f "$TAG_MESSAGE"
 echo "tagged $TAG"
 
+# A tag is only worth pushing if the tree can build. verify-release.sh is the
+# same gate CI runs; failing here leaves a tag that was never published.
+if ! scripts/verify-release.sh "$TAG"; then
+  git tag -d "$TAG" >/dev/null
+  echo "release aborted; $TAG was created locally and removed again" >&2
+  exit 1
+fi
+
 if [ "$DO_PUSH" = true ]; then
   git push origin "HEAD:refs/heads/$RELEASE_BRANCH"
   git push origin "refs/tags/$TAG"
