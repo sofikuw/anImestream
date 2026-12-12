@@ -242,16 +242,32 @@ The package installs to `/opt/divergent` with a `/usr/bin/divergent` wrapper, a
 express:
 
 ```
-libgtk-3-0 | libgtk-3-0t64, libsecret-1-0, libwebkit2gtk-4.1-0,
-libass9, libsqlite3-0, libstdc++6
+Depends:    libgtk-3-0 | libgtk-3-0t64, libsecret-1-0, libwebkit2gtk-4.1-0,
+            libass9, libsqlite3-0, libstdc++6, xdg-user-dirs
+Recommends: gnome-keyring
 ```
 
-The alternative is not decoration: Debian 13 renamed gtk3 to `libgtk-3-0t64` and
-made it `Provides: libgtk-3-0`, so one package installs on Debian 12 and 13 and
-on Ubuntu 22.04+. Nothing else is declared — `dpkg-shlibdeps` is not run, so the
-transitive glibc/pango/cairo dependencies arrive through `libgtk-3-0` rather
-than explicitly. That is deliberate while this is a test channel; the moment it
-is not, the fix is to generate `shlibs:Depends` instead of hand-listing.
+The gtk alternative is not decoration: Debian 13 renamed gtk3 to
+`libgtk-3-0t64` and made it `Provides: libgtk-3-0`, so one package installs on
+Debian 12 and 13 and on Ubuntu 22.04+. Nothing else is declared — `dpkg-shlibdeps`
+is not run, so the transitive glibc/pango/cairo dependencies arrive through
+`libgtk-3-0` rather than explicitly. That is deliberate while this is a test
+channel; the moment it is not, the fix is to generate `shlibs:Depends` instead of
+hand-listing.
+
+**`xdg-user-dirs` is a hard dependency, and finding that out cost a release.**
+`path_provider` resolves the documents directory by running the `xdg-user-dir`
+binary, which lives in that package. A minimal Debian does not have it, so
+`Hive.initFlutter` throws `MissingPlatformDirectoryException` from `main()`
+*before* `runApp`: GTK maps a window, the Dart side dies, and the app looks
+installed but lifeless — no error a user would ever see, and the stack trace only
+reaches stderr. Anything shipped here must declare it. A tarball cannot, which is
+why the release body names it in the tarball instructions.
+
+`gnome-keyring` is a Recommends because it is genuinely optional: without a
+secret service the app runs, but `flutter_secure_storage` throws when the account
+token is read, so logins do not persist. Same for the accessibility warnings — a
+session without `org.a11y.Bus` logs `atk_socket_embed` failures and works anyway.
 
 The Debian version is derived from `pubspec.yaml` with `~` for a prerelease
 (`1.2.12~beta` sorts *below* `1.2.12`), so installing a stable release later is

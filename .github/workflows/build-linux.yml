@@ -457,13 +457,23 @@ jobs:
 
           # Debian 13 renamed gtk3 to libgtk-3-0t64; Debian 12 and Ubuntu keep
           # libgtk-3-0. Depends alternatives keep one .deb installable on both.
+          #
+          # xdg-user-dirs is a hard dependency, not a nicety: path_provider
+          # resolves the documents directory by running the `xdg-user-dir`
+          # binary, and Hive.initFlutter throws MissingPlatformDirectoryException
+          # when it is absent -- before runApp, so the window opens and nothing
+          # renders. A minimal Debian does not install it.
+          #
+          # gnome-keyring is only a Recommends: without a secret service the
+          # app still runs, but saving the account login fails.
           cat > "$ROOT/DEBIAN/control" <<EOF
           Package: $PKG
           Version: $DEB_VERSION
           Architecture: $ARCH
           Maintainer: sofikuw <sofikuw@users.noreply.github.com>
           Installed-Size: $(du -sk "$ROOT/opt" "$ROOT/usr" | awk '{s+=$1} END {print s}')
-          Depends: libgtk-3-0 | libgtk-3-0t64, libsecret-1-0, libwebkit2gtk-4.1-0, libass9, libsqlite3-0, libstdc++6
+          Depends: libgtk-3-0 | libgtk-3-0t64, libsecret-1-0, libwebkit2gtk-4.1-0, libass9, libsqlite3-0, libstdc++6, xdg-user-dirs
+          Recommends: gnome-keyring
           Section: video
           Priority: optional
           Homepage: https://github.com/sofikuw/anImestream
@@ -626,10 +636,14 @@ jobs:
               'The tarball needs these by hand:',
               '',
               '```sh',
-              'sudo apt install libgtk-3-0 libsecret-1-0 libass9 libwebkit2gtk-4.1-0 libsqlite3-0',
+              'sudo apt install libgtk-3-0 libsecret-1-0 libass9 libwebkit2gtk-4.1-0 libsqlite3-0 xdg-user-dirs',
               '```',
               '',
               'On Debian 13 the gtk3 package is `libgtk-3-0t64`; the .deb already accepts either.',
+              '',
+              '`xdg-user-dirs` is not optional: without the `xdg-user-dir` binary the app starts, opens a window and renders nothing. The .deb declares it; a tarball cannot.',
+              '',
+              'For saved logins install `gnome-keyring` and make sure a secret service is running.',
               '',
               'The `.sha256` next to the tarball is the checksum of that exact file.',
           ]
