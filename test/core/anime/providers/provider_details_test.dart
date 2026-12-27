@@ -75,6 +75,31 @@ void main() {
       });
 
       expect(details.nsfw, isFalse);
+      expect(details.minApiVersion, 1);
+      expect(details.changelog, isNull);
+    });
+
+    test('round trips Provins metadata and checks API compatibility', () {
+      final details = ProviderDetails(
+        name: 'AniZone',
+        identifier: 'anizone',
+        version: '1.0.1',
+        scriptType: 'eira',
+        minApiVersion: 1,
+        changelog: 'Initial release',
+      );
+
+      final restored = ProviderDetails.fromJson(details.toJson());
+      expect(restored, details);
+      expect(restored.isProvins, isTrue);
+      expect(restored.isJavaScript, isFalse);
+      expect(restored.compatibilityIssue, isNull);
+
+      final newer = details.copyWith(minApiVersion: 99);
+      expect(newer.compatibilityIssue, contains('Provins API 99'));
+
+      final invalid = details.copyWith(minApiVersion: 0);
+      expect(invalid.compatibilityIssue, isNotNull);
     });
   });
 }

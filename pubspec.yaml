@@ -78,6 +78,10 @@ dependencies:
       url: https://github.com/frostnova721/commentum_client
 
   flutter_qjs_next: ^1.5.2
+  eira:
+    git:
+      url: https://github.com/sofikuw/eira_dart.git
+      ref: c65cf25456232eba3481d5a8df444367b890fa80
 
   collection: any
 
@@ -116,6 +120,7 @@ flutter:
 
   # To add assets to your application, add an assets section, like this:
   assets:
+    - lib/assets/provins/
     - lib/assets/images/search.png
     - lib/assets/images/broken_heart.png
     - lib/assets/images/check.png

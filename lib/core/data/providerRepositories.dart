@@ -9,6 +9,26 @@ class ProviderRepositoriesPreferences {
       'https://raw.githubusercontent.com/sofikuw/anImestream-extensions/refs/heads/main/index.json';
 
   static const String _seededKey = '__default_repository_seeded__';
+  static const String _provinsRepositoryKey = '__provins_repository_url__';
+
+  Future<String?> getProvinsRepositoryUrl() async {
+    final box = await Hive.openBox(_boxKey);
+    try {
+      final saved = box.get(_provinsRepositoryKey);
+      return saved is String && saved.trim().isNotEmpty ? saved.trim() : null;
+    } finally {
+      await box.close();
+    }
+  }
+
+  Future<void> saveProvinsRepositoryUrl(String url) async {
+    final box = await Hive.openBox(_boxKey);
+    try {
+      await box.put(_provinsRepositoryKey, url);
+    } finally {
+      await box.close();
+    }
+  }
 
   Future<List<ProviderRepository>> listRepositories() async {
     final box = await Hive.openBox(_boxKey);

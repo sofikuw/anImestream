@@ -270,33 +270,36 @@ jobs:
           echo "prerelease: $PRERELEASE"
           echo "ipa:        $IPA_NAME"
 
-      - name: Prepare iOS Build Environment
-        # Builds for the simulator first to safely generate Flutter's bridging files
-        # (Generated.xcconfig) and run pod install without triggering the code-signing block.
-        run: flutter build ios --debug --simulator
-
-      - name: Build Unsigned Release App (Direct xcodebuild)
+      - name: Build unsigned release app
         run: |
-          # Use xcodebuild directly to compile the physical arm64 app bundle
-          # Command-line arguments override any missing certificates or team IDs
-          xcodebuild -workspace ios/Runner.xcworkspace \
-            -scheme Runner \
-            -configuration Release \
-            -sdk iphoneos \
-            -derivedDataPath build/ios_derived \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            EXPANDED_CODE_SIGN_IDENTITY="" \
-            DEVELOPMENT_TEAM=""
+          flutter build ios \
+            --release \
+            --no-codesign \
+            --dart-define-from-file="$RUNNER_TEMP/animestream-dart-defines.json"
+
+      - name: Verify Eira iOS native library
+        shell: bash
+        run: |
+          APP="build/ios/iphoneos/Runner.app"
+          test -d "$APP"
+          EIRA_BIN=$(find "$APP/Frameworks" -type f -iname '*eira*' | head -n1 || true)
+          if [ -z "$EIRA_BIN" ]; then
+            echo "ERROR: Eira native library was not bundled into $APP/Frameworks." >&2
+            find "$APP/Frameworks" -maxdepth 3 >&2 || true
+            exit 1
+          fi
+          echo "Bundled Eira binary: $EIRA_BIN"
+          file "$EIRA_BIN"
+          lipo -info "$EIRA_BIN"
+          otool -L "$EIRA_BIN"
 
       - name: Package into unsigned IPA
         env:
           IPA_NAME: ${{ steps.version.outputs.ipa_name }}
         run: |
+          rm -rf Payload
           mkdir -p Payload
-          # Target the specific derivedDataPath where xcodebuild exported the raw .app
-          mv build/ios_derived/Build/Products/Release-iphoneos/Runner.app Payload/
+          mv build/ios/iphoneos/Runner.app Payload/
           zip -r -q "$IPA_NAME" Payload
 
       - name: Upload unsigned IPA

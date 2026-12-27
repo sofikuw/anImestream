@@ -1,7 +1,11 @@
+import 'dart:convert';
+
+import 'package:animestream/core/anime/providers/eiraProviderPlugin.dart';
 import 'package:animestream/core/anime/providers/providerCatalogService.dart';
 import 'package:animestream/core/anime/providers/providerDetails.dart';
 import 'package:animestream/core/anime/providers/providerManager.dart';
 import 'package:animestream/core/anime/providers/providerRepository.dart';
+import 'package:animestream/core/anime/providers/provinsRepository.dart';
 import 'package:animestream/core/app/runtimeDatas.dart';
 import 'package:animestream/core/data/preferences.dart';
 import 'package:animestream/core/data/providerRepositories.dart';
@@ -9,6 +13,8 @@ import 'package:animestream/core/data/settings.dart';
 import 'package:animestream/core/data/types.dart';
 import 'package:animestream/ui/models/sources.dart';
 import 'package:animestream/ui/pages/settingPages/common.dart';
+import 'package:crypto/crypto.dart';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 class PluginPage extends StatefulWidget {
@@ -38,6 +44,10 @@ class _PluginPageState extends State<PluginPage>
   List<ProviderRepository> _repositories = <ProviderRepository>[];
   Map<String, ProviderCatalog> _catalogs = <String, ProviderCatalog>{};
   Map<String, String> _repositoryErrors = <String, String>{};
+  ProvinsRepository _provinsRepository = ProvinsRepository();
+  List<ProviderDetails> _provinsCatalog = <ProviderDetails>[];
+  String? _provinsError;
+  bool _provinsBusy = false;
   bool _loading = true;
   String? _pageError;
   bool _handledInitialUrl = false;
@@ -45,7 +55,7 @@ class _PluginPageState extends State<PluginPage>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    _tabController = TabController(length: 4, vsync: this);
     _load();
   }
 
@@ -65,10 +75,24 @@ class _PluginPageState extends State<PluginPage>
     try {
       final repositories = await _repositoryPreferences.listRepositories();
       final installed = await _providerManager.getSavedProviders();
+      final savedProvinsUrl =
+          await _repositoryPreferences.getProvinsRepositoryUrl();
+      ProvinsRepository provinsRepository;
+      try {
+        provinsRepository = ProvinsRepository(
+          repository: savedProvinsUrl == null
+              ? null
+              : ProvinsRepository.parseRepository(savedProvinsUrl),
+        );
+      } on FormatException {
+        provinsRepository = ProvinsRepository();
+      }
       final catalogs = <String, ProviderCatalog>{};
       final errors = <String, String>{};
-      await Future.wait(
-        repositories.map((repository) async {
+      List<ProviderDetails> provinsCatalog = <ProviderDetails>[];
+      String? provinsError;
+      await Future.wait([
+        ...repositories.map((repository) async {
           try {
             catalogs[repository.id] =
                 await _catalogService.fetchCatalog(repository);
@@ -76,13 +100,23 @@ class _PluginPageState extends State<PluginPage>
             errors[repository.id] = _readableError(error);
           }
         }),
-      );
+        () async {
+          try {
+            provinsCatalog = await provinsRepository.fetchCatalog();
+          } catch (error) {
+            provinsError = _readableError(error);
+          }
+        }(),
+      ]);
       if (!mounted) return;
       setState(() {
         _repositories = repositories;
         _installed = installed;
         _catalogs = catalogs;
         _repositoryErrors = errors;
+        _provinsRepository = provinsRepository;
+        _provinsCatalog = provinsCatalog;
+        _provinsError = provinsError;
         _loading = false;
       });
     } catch (error) {
@@ -218,15 +252,22 @@ class _PluginPageState extends State<PluginPage>
   }
 
   Future<void> _setEnabled(ProviderDetails provider, bool enabled) async {
-    if (provider.scriptType.toLowerCase() != 'javascript') {
-      _showMessage('Only JavaScript extensions can be enabled here.');
+    if (!provider.isJavaScript && !provider.isProvins) {
+      _showMessage('Only JavaScript and Provins extensions can be enabled here.');
       return;
     }
     if (enabled) {
+      final issue = provider.compatibilityIssue;
+      if (issue != null) {
+        _showMessage(issue);
+        return;
+      }
+      final message = provider.isProvins
+          ? 'This runs a third-party Provins (.eira) script in the app process on the native Eira runtime. It can make network requests to any host. Continue only if you trust its source.'
+          : 'This runs third-party JavaScript in the app process, not a separate OS sandbox. It has no JavaScript filesystem, native-code, or direct-network APIs; execution is limited to 5 seconds and a 64 MiB heap, and HTTP is restricted to manifest-listed hosts. These limits are defense-in-depth, not a boundary against native runtime vulnerabilities. Continue only if you trust its repository.';
       final confirmed = await _confirm(
         title: 'Enable ${provider.name}?',
-        message:
-            'This runs third-party JavaScript in the app process, not a separate OS sandbox. It has no JavaScript filesystem, native-code, or direct-network APIs; execution is limited to 5 seconds and a 64 MiB heap, and HTTP is restricted to manifest-listed hosts. These limits are defense-in-depth, not a boundary against native runtime vulnerabilities. Continue only if you trust its repository.',
+        message: message,
         action: 'Enable',
       );
       if (!confirmed) return;
@@ -239,6 +280,201 @@ class _PluginPageState extends State<PluginPage>
       if (!enabled) await _fallbackDefaultProvider(provider.identifier);
       await _refreshInstalledSources();
     });
+  }
+
+  Future<void> _refreshProvins() async {
+    setState(() => _provinsBusy = true);
+    try {
+      final catalog = await _provinsRepository.fetchCatalog();
+      if (!mounted) return;
+      setState(() {
+        _provinsCatalog = catalog;
+        _provinsError = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _provinsCatalog = <ProviderDetails>[];
+        _provinsError = _readableError(error);
+      });
+      _showMessage('Could not refresh Provins catalog: ${_readableError(error)}');
+    } finally {
+      if (mounted) setState(() => _provinsBusy = false);
+    }
+  }
+
+  Future<void> _editProvinsRepository() async {
+    final controller = TextEditingController(
+      text: _provinsRepository.baseUri.toString(),
+    );
+    final rawUrl = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: appTheme.backgroundSubColor,
+        title: Text('Provins repository', style: _titleStyle()),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          keyboardType: TextInputType.url,
+          style: TextStyle(color: appTheme.textMainColor),
+          decoration: InputDecoration(
+            hintText: 'https://github.com/frostnova721/provins',
+            hintStyle: TextStyle(color: appTheme.textSubColor),
+            labelText: 'Repository URL',
+          ),
+          onSubmitted: (value) => Navigator.pop(dialogContext, value),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(
+              dialogContext,
+              ProvinsRepository.defaultRepository.toString(),
+            ),
+            child: const Text('Use default'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, controller.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (rawUrl == null || rawUrl.trim().isEmpty) return;
+    try {
+      final parsed = ProvinsRepository.parseRepository(rawUrl);
+      if (parsed == _provinsRepository.baseUri) return;
+      final next = ProvinsRepository(repository: parsed);
+      setState(() => _provinsBusy = true);
+      final catalog = await next.fetchCatalog();
+      await _repositoryPreferences.saveProvinsRepositoryUrl(parsed.toString());
+      if (!mounted) return;
+      setState(() {
+        _provinsRepository = next;
+        _provinsCatalog = catalog;
+        _provinsError = null;
+      });
+    } catch (error) {
+      _showMessage(
+        'Could not update Provins repository: ${_readableError(error)}',
+      );
+    } finally {
+      if (mounted) setState(() => _provinsBusy = false);
+    }
+  }
+
+  Future<void> _installProvins(
+    ProviderDetails listing, {
+    bool isUpdate = false,
+  }) async {
+    final issue = listing.compatibilityIssue;
+    if (issue != null) {
+      _showMessage(issue);
+      return;
+    }
+    final existing = _installedProvider(listing.identifier);
+    if (existing != null && !existing.isProvins) {
+      _showMessage('A different provider already uses "${listing.identifier}".');
+      return;
+    }
+    if (isUpdate &&
+        existing != null &&
+        existing.repositoryUrl != null &&
+        existing.repositoryUrl != _provinsRepository.baseUri.toString()) {
+      _showMessage('Updates must come from the repository it was installed from.');
+      return;
+    }
+    final action = isUpdate ? 'Update' : 'Install';
+    final confirmed = await _confirm(
+      title: '$action ${listing.name}?',
+      message: listing.changelog?.isNotEmpty == true
+          ? '${listing.changelog}\n\nProvins scripts run in-process on the Eira runtime and can make network requests.'
+          : 'Provins scripts run in-process on the Eira runtime and can make network requests.',
+      action: action,
+    );
+    if (!confirmed) return;
+    await _runProviderAction(listing.identifier, () async {
+      final source = await _provinsRepository.fetchProviderCode(
+        listing.identifier,
+      );
+      final plugin = await EiraProviderPlugin.load(source);
+      plugin.dispose();
+      final digest = sha256.convert(utf8.encode(source)).toString();
+      await _providerManager.saveProvider(
+        listing.copyWith(
+          code: source,
+          scriptType: 'eira',
+          repositoryUrl: _provinsRepository.baseUri.toString(),
+          sourceSha256: digest,
+          enabled: isUpdate ? (existing?.enabled ?? false) : false,
+        ),
+      );
+      await SourceManager.instance.disposeProvider(listing.identifier);
+      await _refreshInstalledSources();
+      _showMessage(
+        isUpdate
+            ? '${listing.name} updated.'
+            : '${listing.name} installed and disabled. Enable it from Installed.',
+      );
+    });
+  }
+
+  Future<void> _importProvinsFile() async {
+    try {
+      final file = await FilePicker.pickFile();
+      if (file == null || !mounted) return;
+      if (!file.name.toLowerCase().endsWith('.eira')) {
+        throw const FormatException('Select a .eira provider file.');
+      }
+      final id = file.name.substring(0, file.name.length - 5);
+      ProvinsRepository.validateIdentifier(id);
+      final existing = _installedProvider(id);
+      if (existing != null && !existing.isProvins) {
+        _showMessage('A different provider already uses "$id".');
+        return;
+      }
+      if (existing != null) {
+        final confirmed = await _confirm(
+          title: 'Replace ${existing.name}?',
+          message: 'This replaces the installed "${existing.identifier}" script.',
+          action: 'Replace',
+        );
+        if (!confirmed) return;
+      }
+      final source = utf8.decode(await file.readAsBytes());
+      await _runProviderAction(id, () async {
+        final plugin = await EiraProviderPlugin.load(source);
+        final name = plugin.providerName;
+        plugin.dispose();
+        final digest = sha256.convert(utf8.encode(source)).toString();
+        await _providerManager.saveProvider(
+          ProviderDetails(
+            name: name,
+            identifier: id,
+            version: 'local',
+            code: source,
+            scriptType: 'eira',
+            supportDownloads: true,
+            enabled: existing?.enabled ?? false,
+            sourceSha256: digest,
+          ),
+        );
+        await SourceManager.instance.disposeProvider(id);
+        await _refreshInstalledSources();
+        _showMessage(
+          existing == null
+              ? '$name imported and disabled. Enable it from Installed.'
+              : '$name replaced.',
+        );
+      });
+    } catch (error) {
+      _showMessage('Could not import provider: ${_readableError(error)}');
+    }
   }
 
   Future<void> _uninstall(ProviderDetails provider) async {
@@ -382,9 +618,12 @@ class _PluginPageState extends State<PluginPage>
                 labelColor: appTheme.accentColor,
                 unselectedLabelColor: appTheme.textSubColor,
                 indicatorColor: appTheme.accentColor,
+                isScrollable: true,
+                tabAlignment: TabAlignment.start,
                 tabs: const [
                   Tab(text: 'Installed'),
                   Tab(text: 'Catalog'),
+                  Tab(text: 'Provins'),
                   Tab(text: 'Repositories'),
                 ],
               ),
@@ -409,6 +648,7 @@ class _PluginPageState extends State<PluginPage>
                     children: [
                       _installedTab(),
                       _catalogTab(),
+                      _provinsTab(),
                       _repositoriesTab(),
                     ],
                   ),
@@ -436,7 +676,7 @@ class _PluginPageState extends State<PluginPage>
           const SizedBox(width: 10),
           Expanded(
             child: Text(
-              'Only add repositories you trust. JavaScript has no file/native APIs; execution has 5-second and 64 MiB limits and HTTPS is restricted to manifest hosts. This is not a separate OS sandbox.',
+              'Only add repositories you trust. JavaScript extensions have no file/native APIs, 5-second and 64 MiB limits, and manifest-restricted HTTPS. Provins (.eira) scripts run in-process on Eira and can make network requests to any host.',
               style: TextStyle(
                 color: appTheme.textSubColor,
                 fontSize: 12,
@@ -463,8 +703,10 @@ class _PluginPageState extends State<PluginPage>
       itemCount: _installed.length,
       itemBuilder: (context, index) {
         final provider = _installed[index];
-        final update = _updateFor(provider);
+        final jsUpdate = _updateFor(provider);
+        final provinsUpdate = _provinsUpdateFor(provider);
         final busy = _busyProviderIds.contains(provider.identifier);
+        final compatible = provider.compatibilityIssue;
         return _card(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -472,7 +714,9 @@ class _PluginPageState extends State<PluginPage>
               Row(
                 children: [
                   Icon(
-                    Icons.extension_rounded,
+                    provider.isProvins
+                        ? Icons.auto_awesome_rounded
+                        : Icons.extension_rounded,
                     color: appTheme.accentColor,
                     size: 28,
                   ),
@@ -483,7 +727,7 @@ class _PluginPageState extends State<PluginPage>
                       children: [
                         Text(provider.name, style: _titleStyle()),
                         Text(
-                          'v${provider.version}  •  ${provider.identifier}',
+                          '${provider.version == 'local' ? 'Local' : 'v${provider.version}'}  •  ${provider.identifier}',
                           style: TextStyle(
                             color: appTheme.textSubColor,
                             fontSize: 12,
@@ -498,7 +742,7 @@ class _PluginPageState extends State<PluginPage>
                       height: 20,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  else if (provider.scriptType.toLowerCase() == 'javascript')
+                  else if (provider.isJavaScript || provider.isProvins)
                     Switch(
                       value: provider.enabled,
                       activeThumbColor: appTheme.onAccent,
@@ -518,17 +762,38 @@ class _PluginPageState extends State<PluginPage>
               Padding(
                 padding: const EdgeInsets.only(left: 40, top: 4),
                 child: Text(
-                  provider.scriptType.toLowerCase() != 'javascript'
-                      ? 'Legacy provider record'
-                      : _sourceLabel(provider.repositoryUrl),
+                  provider.isProvins
+                      ? 'Provins (Eira)  •  ${_sourceLabel(provider.repositoryUrl)}'
+                      : !provider.isJavaScript
+                          ? 'Legacy provider record'
+                          : _sourceLabel(provider.repositoryUrl),
                   style: TextStyle(color: appTheme.textSubColor, fontSize: 12),
                 ),
               ),
-              if (update != null)
+              if (compatible != null)
                 Padding(
                   padding: const EdgeInsets.only(left: 40, top: 6),
                   child: Text(
-                    'Update available: v${update.manifest.version}',
+                    compatible,
+                    style: const TextStyle(
+                      color: Colors.redAccent,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              if (jsUpdate != null)
+                Padding(
+                  padding: const EdgeInsets.only(left: 40, top: 6),
+                  child: Text(
+                    'Update available: v${jsUpdate.manifest.version}',
+                    style: TextStyle(color: appTheme.accentColor, fontSize: 12),
+                  ),
+                )
+              else if (provinsUpdate != null)
+                Padding(
+                  padding: const EdgeInsets.only(left: 40, top: 6),
+                  child: Text(
+                    'Update available: v${provinsUpdate.version}',
                     style: TextStyle(color: appTheme.accentColor, fontSize: 12),
                   ),
                 ),
@@ -536,14 +801,22 @@ class _PluginPageState extends State<PluginPage>
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  if (update != null)
+                  if (jsUpdate != null)
                     TextButton.icon(
                       onPressed: busy
                           ? null
                           : () => _update(
-                                update.repository,
-                                update.manifest,
+                                jsUpdate.repository,
+                                jsUpdate.manifest,
                               ),
+                      icon: const Icon(Icons.system_update_alt_rounded),
+                      label: const Text('Update'),
+                    )
+                  else if (provinsUpdate != null)
+                    TextButton.icon(
+                      onPressed: busy
+                          ? null
+                          : () => _installProvins(provinsUpdate, isUpdate: true),
                       icon: const Icon(Icons.system_update_alt_rounded),
                       label: const Text('Update'),
                     ),
@@ -571,7 +844,7 @@ class _PluginPageState extends State<PluginPage>
   }
 
   _CatalogEntry? _updateFor(ProviderDetails installed) {
-    if (installed.scriptType.toLowerCase() != 'javascript') return null;
+    if (!installed.isJavaScript) return null;
     for (final repository in _repositories) {
       if (repository.indexUrl != installed.repositoryUrl) continue;
       final catalog = _catalogs[repository.id];
@@ -584,6 +857,175 @@ class _PluginPageState extends State<PluginPage>
       }
     }
     return null;
+  }
+
+  ProviderDetails? _provinsUpdateFor(ProviderDetails installed) {
+    final updates = _provinsRepository.availableUpdates(
+      <ProviderDetails>[installed],
+      _provinsCatalog,
+    );
+    return updates[installed.identifier];
+  }
+
+  Widget _provinsTab() {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+      children: [
+        _card(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Provins repository', style: _titleStyle()),
+              const SizedBox(height: 4),
+              SelectableText(
+                _provinsRepository.baseUri.toString(),
+                style: TextStyle(color: appTheme.textSubColor, fontSize: 12),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  TextButton.icon(
+                    onPressed: _provinsBusy ? null : _editProvinsRepository,
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('Change repo'),
+                  ),
+                  TextButton.icon(
+                    onPressed: _provinsBusy ? null : _refreshProvins,
+                    icon: _provinsBusy
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.refresh_rounded),
+                    label: const Text('Refresh'),
+                  ),
+                  TextButton.icon(
+                    onPressed: _importProvinsFile,
+                    icon: const Icon(Icons.upload_file_rounded),
+                    label: const Text('Import .eira'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        if (_provinsError != null)
+          _card(
+            child: Text(
+              'Catalog error: $_provinsError',
+              style: const TextStyle(color: Colors.redAccent),
+            ),
+          )
+        else if (_provinsCatalog.isEmpty)
+          _card(
+            child: Text(
+              'No Provins providers listed in this repository.',
+              style: TextStyle(color: appTheme.textSubColor),
+            ),
+          )
+        else
+          for (final item in _provinsCatalog) _provinsCatalogCard(item),
+      ],
+    );
+  }
+
+  Widget _provinsCatalogCard(ProviderDetails item) {
+    final installed = _installedProvider(item.identifier);
+    final busy = _busyProviderIds.contains(item.identifier);
+    final sameRepo = installed?.isProvins == true &&
+        (installed?.repositoryUrl == null ||
+            installed?.repositoryUrl == _provinsRepository.baseUri.toString());
+    final canUpdate = installed != null &&
+        sameRepo &&
+        ProvinsRepository.isNewerVersion(item.version, installed.version);
+    final upToDate = installed != null && sameRepo && !canUpdate;
+    final issue = item.compatibilityIssue;
+
+    return _card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.auto_awesome_outlined,
+                color: appTheme.accentColor,
+                size: 27,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(item.name, style: _titleStyle()),
+                    Text(
+                      'v${item.version}  •  ${item.identifier}',
+                      style: TextStyle(
+                        color: appTheme.textSubColor,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (busy)
+                const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              else if (issue != null)
+                TextButton(
+                  onPressed: null,
+                  child: Text('API ${item.minApiVersion}+'),
+                )
+              else if (installed == null)
+                TextButton(
+                  onPressed: () => _installProvins(item),
+                  child: const Text('Install'),
+                )
+              else if (canUpdate)
+                TextButton(
+                  onPressed: () => _installProvins(item, isUpdate: true),
+                  child: const Text('Update'),
+                )
+              else
+                TextButton(
+                  onPressed: null,
+                  child: Text(upToDate ? 'Installed' : 'Unavailable'),
+                ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(left: 39, top: 8),
+            child: Text(
+              'Provins API ${item.minApiVersion}'
+              '${item.supportDownloads ? '  •  Downloads' : ''}',
+              style: TextStyle(color: appTheme.textSubColor, fontSize: 12),
+            ),
+          ),
+          if (issue != null)
+            Padding(
+              padding: const EdgeInsets.only(left: 39, top: 4),
+              child: Text(
+                issue,
+                style: const TextStyle(color: Colors.redAccent, fontSize: 12),
+              ),
+            )
+          else if (installed != null && !sameRepo)
+            Padding(
+              padding: const EdgeInsets.only(left: 39, top: 4),
+              child: Text(
+                'This identifier is already installed from another source.',
+                style: TextStyle(color: appTheme.textSubColor, fontSize: 12),
+              ),
+            ),
+        ],
+      ),
+    );
   }
 
   Widget _catalogTab() {

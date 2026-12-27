@@ -105,7 +105,7 @@ class SourceManager {
       providers.where(
         (provider) =>
             provider.enabled &&
-            provider.scriptType.toLowerCase() == 'javascript' &&
+            (provider.isJavaScript || provider.isProvins) &&
             !provider.nsfw &&
             !builtInIdentifiers.contains(provider.identifier),
       ),
@@ -124,7 +124,7 @@ class SourceManager {
           .where(
             (provider) =>
                 provider.enabled &&
-                provider.scriptType.toLowerCase() == 'javascript' &&
+                (provider.isJavaScript || provider.isProvins) &&
                 !provider.nsfw,
           )
           .where(
