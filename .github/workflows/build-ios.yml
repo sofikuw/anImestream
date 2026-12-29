@@ -51,12 +51,11 @@ on:
         description: macOS runner label for the iOS build
         required: false
         type: choice
-        default: macos-15
+        default: macos-latest
         options:
-          - macos-15
-          - macos-15-intel
-          - macos-26
-          - macos-26-intel
+          - macos-latest
+          - macos-14
+          - macos-13
   push:
     tags:
       # A store tag (v*) is one release, created by build-android.yml so the
@@ -71,7 +70,7 @@ env:
 jobs:
   build-ios:
     name: Build iOS Unsigned IPA
-    runs-on: ${{ inputs.macos_runner || 'macos-15' }}
+    runs-on: ${{ inputs.macos_runner || 'macos-latest' }}
     permissions:
       contents: read
     outputs:
