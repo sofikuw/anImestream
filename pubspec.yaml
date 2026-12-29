@@ -37,6 +37,7 @@ dependencies:
   dart_discord_presence:
     git:
       url: https://github.com/frostnova721/dart_discord_presence.git
+      ref: fdb88668c0e9b3127a4b62ea36ebbe88196ca3d0
 
   # Local storage
   hive: ^2.2.3
