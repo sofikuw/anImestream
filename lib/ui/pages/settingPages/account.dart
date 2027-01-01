@@ -295,20 +295,21 @@ class _AccountSettingState extends State<AccountSetting> {
                             onLogout: () => _handleLogout(db),
                           );
                         }).toList(),
-                        DatabaseAccountCard(
-                          databaseName: "discord",
-                          loggedIn: discordLoggedIn,
-                          userModal: discordLoggedIn
-                              ? UserModal(
-                                  id: -1,
-                                  name: discordUsername ?? "Discord user",
-                                  avatar: null,
-                                  banner: null,
-                                )
-                              : null,
-                          onLogin: _discordLogin,
-                          onLogout: _discordLogout,
-                        ),
+                        if (!Platform.isIOS)
+                          DatabaseAccountCard(
+                            databaseName: "discord",
+                            loggedIn: discordLoggedIn,
+                            userModal: discordLoggedIn
+                                ? UserModal(
+                                    id: -1,
+                                    name: discordUsername ?? "Discord user",
+                                    avatar: null,
+                                    banner: null,
+                                  )
+                                : null,
+                            onLogin: _discordLogin,
+                            onLogout: _discordLogout,
+                          ),
                       ],
                     ),
             ],

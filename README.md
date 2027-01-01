@@ -52,10 +52,13 @@ or a similar tool. There is no App Store build.
 | Downloads | Yes | Partial |
 | Mini player and PiP | Yes | Yes |
 | Background downloads | Yes | No |
+| Discord Rich Presence | Yes | No |
 | Android TV | Yes | — |
 
 On iOS, a download pauses when the app is suspended instead of continuing in the
-background, and imported manga must be opened from inside the app.
+background, and imported manga must be opened from inside the app. Discord Rich
+Presence is not available on iOS: it relies on the Discord gateway sign-in flow
+that is only supported on Android and desktop.
 
 ## Build
 
