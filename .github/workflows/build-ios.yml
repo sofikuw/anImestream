@@ -173,6 +173,21 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Select Xcode 26.x
+        # device_info_plus >= 13 requires the iOS 26.1 SDK, which only ships
+        # with Xcode 26.1+. The macos-15 image defaults to Xcode 16.x, so pick
+        # the newest Xcode 26.x that image provides before building.
+        run: |
+          set -e
+          for candidate in /Applications/Xcode_26.6.app /Applications/Xcode_26.5.app /Applications/Xcode_26.4.1.app /Applications/Xcode_26.4.app /Applications/Xcode_26.3.app /Applications/Xcode_26.2.app /Applications/Xcode_26.1.1.app; do
+            if [ -d "$candidate" ]; then
+              sudo xcode-select -s "$candidate"
+              break
+            fi
+          done
+          xcodebuild -version
+          test "$(xcodebuild -version | head -n1 | grep -oE '[0-9]+\.[0-9]+' | head -n1 | cut -d. -f1)" -ge 26
+
       - name: Get dependencies
         run: flutter pub get
 
